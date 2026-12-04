@@ -134,8 +134,12 @@ interface IUnivocityErrors {
     // Plan 0014: Receipt of Consistency
     error MissingCheckpointSignerKey();
     error ConsistencyReceiptSignatureInvalid();
-    /// @notice Consistency or inclusion proof array length exceeds MAX_HEIGHT
+    /// @notice A consistency proof array's length exceeds MAX_HEIGHT.
     error ProofPayloadExceedsMaxHeight();
+    /// @notice An inclusion path's node height plus its length exceeds 62,
+    ///    or its index, 2^64 - 1 or more, has no 64-bit position:
+    ///    path_too_long (protocol ADR-0072 D10.4).
+    error PathTooLong();
 
     // Plan 0015: Payment receipt as Receipt of Inclusion
     error InvalidPaymentReceipt();

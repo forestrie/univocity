@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-// Consistency between two MMR states, per draft-bryce-cose-receipts-mmr-profile
-// "Verifying the Receipt of consistency", with the proof shape the two sizes
-// imply enforced in the same pass. The draft's next revision states the
-// path-length check as a MUST for receipts of consistency (ADR-0066 D5.2);
-// this implementation already requires it. For a complete MMR the set bits
-// of peaksBitmap(size) are the peak heights in accumulator order, so
-// verification iterates that bitmap directly: no peak index list, and no
-// bookkeeping per hop beyond the hash itself. Exposition with diagrams and
-// worked examples: docs/consistent-roots.md.
+// Consistency between two MMR states, per
+// draft-ietf-scitt-receipts-mmr-profile-01 "Verifying the Receipt of
+// consistency", with the proof shape the two sizes imply enforced in the
+// same pass: -01's consistent_roots makes the path-length check a MUST
+// (ADR-0066 D5.2). Inclusion's 62 bound does not apply here (protocol
+// ADR-0072 D10.9): the consistency caps stay MAX_HEIGHT. For a complete
+// MMR the set bits of peaksBitmap(size) are the peak heights in
+// accumulator order, so verification iterates that bitmap directly: no
+// peak index list, and no bookkeeping per hop beyond the hash itself.
+// Exposition with diagrams and worked examples: docs/consistent-roots.md.
 
 import {includedRootByLeafIndex} from "@univocity/algorithms/includedRoot.sol";
 import {

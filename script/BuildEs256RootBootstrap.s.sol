@@ -47,7 +47,8 @@ contract BuildEs256RootBootstrap is Script {
             grantData: abi.encodePacked(es256X, es256Y)
         });
 
-        bytes32 leaf0 = LibLeafEncoding.leafCommitment(IDTIMESTAMP_AUTH, grant);
+        bytes32 leaf0 =
+            LibLeafEncoding.leafCommitment(0, IDTIMESTAMP_AUTH, grant);
         bytes32[] memory accMem = _toAcc(leaf0);
 
         ConsistencyProof[] memory proofs = new ConsistencyProof[](1);

@@ -32,7 +32,7 @@ contract UnivocityExtendTest is UnivocityTestHelper {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g0);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g0);
         ConsistencyReceipt memory consistency0 =
             _buildConsistencyReceipt(_toAcc(leaf0));
         fresh.publishCheckpoint(
@@ -47,7 +47,7 @@ contract UnivocityExtendTest is UnivocityTestHelper {
             AUTHORITY_LOG_ID,
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf1 = _leafCommitment(IDTIMESTAMP_TEST, g1);
+        bytes32 leaf1 = _leafCommitment(1, IDTIMESTAMP_TEST, g1);
         ConsistencyReceipt memory consistency1 =
             _buildConsistencyReceipt1To3(leaf0, leaf1);
         fresh.publishCheckpoint(
@@ -175,7 +175,7 @@ contract UnivocityExtendTest is UnivocityTestHelper {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(idt0, g0);
+        bytes32 leaf0 = _leafCommitment(0, idt0, g0);
         ConsistencyReceipt memory consistency0 =
             _buildConsistencyReceipt(_toAcc(leaf0));
         fresh.publishCheckpoint(consistency0, _emptyInclusionProof(), idt0, g0);
@@ -190,7 +190,7 @@ contract UnivocityExtendTest is UnivocityTestHelper {
             AUTHORITY_LOG_ID,
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf1 = _leafCommitment(idt1, g1);
+        bytes32 leaf1 = _leafCommitment(1, idt1, g1);
         ConsistencyReceipt memory consistency1 =
             _buildConsistencyReceipt1To3(leaf0, leaf1);
         fresh.publishCheckpoint(consistency1, _emptyInclusionProof(), idt0, g0);

@@ -56,7 +56,7 @@ contract UnivocityBootstrapTest is UnivocityTestHelper {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceipt(_toAcc(leaf0));
         univocity.publishCheckpoint(

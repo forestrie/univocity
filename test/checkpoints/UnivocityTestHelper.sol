@@ -150,11 +150,11 @@ contract ES256ReceiptDecodeVerifier {
     ///    Calls the production calldata _leafCommitment from LibLogState.
     function getLeafCommitment(
         ConsistencyReceipt calldata,
-        InclusionProof calldata,
+        InclusionProof calldata proof,
         bytes8 grantIDTimestampBe,
         PublishGrant calldata g
     ) external pure returns (bytes32) {
-        return _leafCommitment(grantIDTimestampBe, g);
+        return _leafCommitment(proof.index, grantIDTimestampBe, g);
     }
 }
 
@@ -175,7 +175,7 @@ contract GrantDecodeHarness {
 
     function decodeGrantFourArgs(
         ConsistencyReceipt calldata,
-        InclusionProof calldata,
+        InclusionProof calldata proof,
         bytes8 grantIDTimestampBe,
         PublishGrant calldata g
     ) external pure returns (DecodedGrant memory out) {
@@ -186,7 +186,7 @@ contract GrantDecodeHarness {
         out.minGrowth = g.minGrowth;
         out.ownerLogId = g.ownerLogId;
         out.grantDataKeccak = keccak256(g.grantData);
-        out.leaf = _leafCommitment(grantIDTimestampBe, g);
+        out.leaf = _leafCommitment(proof.index, grantIDTimestampBe, g);
     }
 }
 
@@ -196,12 +196,13 @@ contract GrantDecodeHarness {
 contract GrantDecodeHarnessEncoded {
     function decodeGrantEncoded(
         ConsistencyReceipt calldata,
-        InclusionProof calldata,
+        InclusionProof calldata proof,
         bytes8 grantIDTimestampBe,
         bytes calldata encodedGrant
     ) external pure returns (bytes32 leaf) {
         PublishGrant memory g = abi.decode(encodedGrant, (PublishGrant));
-        return LibLeafEncoding.leafCommitment(grantIDTimestampBe, g);
+        return
+            LibLeafEncoding.leafCommitment(proof.index, grantIDTimestampBe, g);
     }
 }
 
@@ -298,7 +299,7 @@ abstract contract UnivocityTestHelper is Test {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        authorityLeaf0 = _leafCommitment(IDTIMESTAMP_AUTH, grant0);
+        authorityLeaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, grant0);
         grant1 = grant0;
         ConsistencyReceipt memory consistency0 =
             _buildConsistencyReceipt(_toAcc(authorityLeaf0));
@@ -314,7 +315,7 @@ abstract contract UnivocityTestHelper is Test {
             AUTHORITY_LOG_ID,
             abi.encodePacked(KS256_SIGNER)
         );
-        authorityLeaf1 = _leafCommitment(IDTIMESTAMP_TEST, grantTestLog);
+        authorityLeaf1 = _leafCommitment(1, IDTIMESTAMP_TEST, grantTestLog);
         ConsistencyReceipt memory consistency1 =
             _buildConsistencyReceipt1To3(authorityLeaf0, authorityLeaf1);
         vm.prank(BOOTSTRAP);
@@ -323,12 +324,14 @@ abstract contract UnivocityTestHelper is Test {
         );
     }
 
-    function _leafCommitment(bytes8 grantIDTimestampBe, PublishGrant memory g)
-        internal
-        pure
-        returns (bytes32)
-    {
-        return LibLeafEncoding.leafCommitment(grantIDTimestampBe, g);
+    /// @notice The grant's -01 leaf at node index `mmrIndex` (memory copy
+    ///    of the contract's calldata _leafCommitment).
+    function _leafCommitment(
+        uint64 mmrIndex,
+        bytes8 grantIDTimestampBe,
+        PublishGrant memory g
+    ) internal pure returns (bytes32) {
+        return LibLeafEncoding.leafCommitment(mmrIndex, grantIDTimestampBe, g);
     }
 
     function _publishGrant(
@@ -879,68 +882,6 @@ abstract contract UnivocityTestHelper is Test {
         return InclusionProof({index: index, path: path});
     }
 
-    function _buildBootstrapReceiptAndAcc(
-        bytes32 logId,
-        bytes8 receiptIdtimestampBe
-    )
-        internal
-        view
-        returns (
-            bytes memory receipt,
-            bytes32[] memory accumulator,
-            bytes32[] memory inclusionProof
-        )
-    {
-        return _buildBootstrapReceiptAndAccWithBounds(
-            logId, receiptIdtimestampBe, 0, 10, 0
-        );
-    }
-
-    function _buildBootstrapReceiptAndAccWithBounds(
-        bytes32 logId,
-        bytes8 receiptIdtimestampBe,
-        uint64 start,
-        uint64 end,
-        uint64 maxHeight
-    )
-        internal
-        view
-        returns (
-            bytes memory receipt,
-            bytes32[] memory accumulator,
-            bytes32[] memory inclusionProof
-        )
-    {
-        bytes memory payload = abi.encodePacked(
-            hex"a5",
-            hex"025820",
-            logId,
-            hex"2054",
-            KS256_SIGNER,
-            hex"21",
-            _uintCbor(start),
-            hex"22",
-            _uintCbor(end),
-            hex"23",
-            _uintCbor(maxHeight)
-        );
-        bytes memory protected = hex"a1013a00010106";
-        bytes memory sigStruct = buildSigStructure(protected, payload);
-        (uint8 v, bytes32 r, bytes32 s) =
-            vm.sign(SIGNER_PK, keccak256(sigStruct));
-        receipt = abi.encodePacked(
-            hex"84",
-            _cborBstr(protected),
-            hex"a0",
-            _cborBstr(payload),
-            _cborBstr(abi.encodePacked(r, s, v))
-        );
-        accumulator = new bytes32[](1);
-        accumulator[0] =
-            sha256(abi.encodePacked(receiptIdtimestampBe, sha256(receipt)));
-        inclusionProof = new bytes32[](0);
-    }
-
     /// @notice Protected header a checkpoint receipt is signed under:
     ///    {1: alg, 395: vds, tree-size-2: size2} (ADR-0066). Fixtures pass
     ///    the size their last proof declares; a test that wants the header
@@ -1053,52 +994,6 @@ abstract contract UnivocityTestHelper is Test {
             consistencyProofs: proofs,
             delegationProof: _emptyDelegationProof()
         });
-    }
-
-    function _buildES256ReceiptAndAcc(
-        bytes32 logId,
-        bytes8 receiptIdtimestampBe,
-        uint256 es256PrivateKey
-    )
-        internal
-        pure
-        returns (
-            bytes memory receipt,
-            bytes32[] memory accumulator,
-            bytes32[] memory inclusionProof
-        )
-    {
-        address payer = address(0xE5);
-        bytes memory payload = abi.encodePacked(
-            hex"a5",
-            hex"025820",
-            logId,
-            hex"2054",
-            payer,
-            hex"21",
-            _uintCbor(0),
-            hex"22",
-            _uintCbor(10),
-            hex"23",
-            _uintCbor(0)
-        );
-        bytes memory protected = hex"a10126";
-        bytes memory sigStruct = buildSigStructure(protected, payload);
-        bytes32 hash = sha256(sigStruct);
-        (bytes32 r, bytes32 s) = vm.signP256(es256PrivateKey, hash);
-        s = _ensureP256LowerS(s);
-        bytes memory sig = abi.encodePacked(r, s);
-        receipt = abi.encodePacked(
-            hex"84",
-            _cborBstr(protected),
-            hex"a0",
-            _cborBstr(payload),
-            _cborBstr(sig)
-        );
-        accumulator = new bytes32[](1);
-        accumulator[0] =
-            sha256(abi.encodePacked(receiptIdtimestampBe, sha256(receipt)));
-        inclusionProof = new bytes32[](0);
     }
 
     function _ensureP256LowerS(bytes32 s) internal pure returns (bytes32) {

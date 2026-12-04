@@ -28,7 +28,7 @@ contract UnivocityDelegationTest is UnivocityTestHelper {
         (bytes32 delegateX, bytes32 delegateY) = _p256Key(DELEGATE_PK);
         ImutableUnivocity fresh = _deployES256(rootX, rootY);
         PublishGrant memory g = _rootGrant(rootX, rootY);
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
 
         ConsistencyReceipt memory receipt =
             _buildConsistencyReceiptES256(_toAcc(leaf0), DELEGATE_PK);
@@ -53,7 +53,7 @@ contract UnivocityDelegationTest is UnivocityTestHelper {
         (bytes32 delegateX, bytes32 delegateY) = _p256Key(DELEGATE_PK);
         ImutableUnivocity fresh = _deployES256(rootX, rootY);
         PublishGrant memory g = _rootGrant(rootX, rootY);
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory first =
             _buildConsistencyReceiptES256(_toAcc(leaf0), ROOT_PK);
 
@@ -224,7 +224,7 @@ contract UnivocityDelegationTest is UnivocityTestHelper {
         (bytes32 rootX, bytes32 rootY) = _p256Key(ROOT_PK);
         ImutableUnivocity fresh = _deployES256(rootX, rootY);
         PublishGrant memory g = _rootGrant(rootX, rootY);
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory receipt =
             _buildConsistencyReceiptES256(_toAcc(leaf0), DELEGATE_PK);
         receipt.delegationProof = proof;
@@ -242,7 +242,7 @@ contract UnivocityDelegationTest is UnivocityTestHelper {
         (bytes32 rootX, bytes32 rootY) = _p256Key(ROOT_PK);
         ImutableUnivocity fresh = _deployES256(rootX, rootY);
         PublishGrant memory g = _rootGrant(rootX, rootY);
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory receipt =
             _buildConsistencyReceiptES256(_toAcc(leaf0), DELEGATE_PK);
         receipt.delegationProof = proof;

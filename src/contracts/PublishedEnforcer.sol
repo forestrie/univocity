@@ -11,6 +11,7 @@ import {
 import {
     LibUnivocityVerifierAddress
 } from "@univocity/verifier/lib/LibUnivocityVerifierAddress.sol";
+import {leafValue} from "@univocity/algorithms/leafValue.sol";
 
 /// @title PublishedEnforcer
 /// @notice ERC-7710 caveat enforcer that refuses a delegation unless a
@@ -20,13 +21,16 @@ import {
 /// @dev The statement is never parsed on chain. The delegation manager
 ///    supplies the delegation's EIP-712 struct hash; the enforcer rebuilds
 ///    the statement as prefix ‖ DELEGATION_TAG ‖ delegationHash ‖ suffix from
-///    unsigned redeemer arguments, rebuilds the frozen log leaf
-///    sha256(idTimestamp ‖ sha256(statement)) (ARC-0032 §4.4), and asks the
-///    instance's verifier whether that leaf is anchored. The arguments can
-///    only reproduce a leaf that is already anchored, so they need no
-///    trust. It proves the tagged hash is in the log, not that the
-///    statement is well formed (ARC-0032 §9).
-///    MMR leaf and path shapes: draft-bryce-cose-receipts-mmr-profile.
+///    unsigned redeemer arguments, takes its sha256 as the entry-digest,
+///    rebuilds the log leaf at the statement's node index (leafValue:
+///    sha256(0x00 ‖ be8(mmrIndex + 1) ‖ sha256(0x01 ‖ idTimestamp) ‖
+///    entry-digest), protocol ADR-0072 D1), and asks the instance's
+///    verifier whether that leaf is anchored. The arguments can only
+///    reproduce a leaf that is already anchored, so they need no trust; the
+///    leaf binds its index, so it proves at that index only. It proves the
+///    tagged hash is in the log, not that the statement is well formed
+///    (ARC-0032 §9).
+///    MMR leaf and path shapes: draft-ietf-scitt-receipts-mmr-profile-01.
 contract PublishedEnforcer is ICaveatEnforcer {
     /// @notice Domain tag preceding the delegation hash in a delegation
     ///    statement: sha256("univocity/erc7710-delegation/v1").
@@ -47,8 +51,9 @@ contract PublishedEnforcer is ICaveatEnforcer {
     /// @param prefix Statement bytes before DELEGATION_TAG ‖ delegationHash.
     /// @param suffix Statement bytes after them.
     /// @param idTimestamp The statement's log idtimestamp; packs to the
-    ///    8 big-endian bytes the leaf needs.
-    /// @param mmrIndex MMR index of the statement's leaf.
+    ///    8 big-endian bytes of the leaf's ts-leaf-data.
+    /// @param mmrIndex MMR node index of the statement's leaf, which the
+    ///    leaf commits.
     /// @param path Inclusion path, built at the anchored size or later.
     struct PublishedArgs {
         bytes prefix;
@@ -100,12 +105,19 @@ contract PublishedEnforcer is ICaveatEnforcer {
             abi.decode(terms, (address, bytes32));
         PublishedArgs memory a = abi.decode(args, (PublishedArgs));
 
-        bytes32 statementHash = sha256(
+        bytes32 entryDigest = sha256(
             abi.encodePacked(
                 a.prefix, DELEGATION_TAG, delegationHash, a.suffix
             )
         );
-        bytes32 leaf = sha256(abi.encodePacked(a.idTimestamp, statementHash));
+        // From 2^64 - 1 up an index has no 64-bit position for the leaf to
+        // commit, so no statement can be anchored there.
+        if (a.mmrIndex >= type(uint64).max) {
+            revert NotPublished(delegationHash, logId);
+        }
+        // forge-lint: disable-next-line(unsafe-typecast)
+        bytes32 leaf =
+            leafValue(uint64(a.mmrIndex), bytes8(a.idTimestamp), entryDigest);
 
         address verifier = LibUnivocityVerifierAddress.verifierAddress(
             address(factory), verifierInitCodeHash, instance

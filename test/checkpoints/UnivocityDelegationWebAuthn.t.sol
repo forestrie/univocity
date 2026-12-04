@@ -108,7 +108,7 @@ contract UnivocityDelegationWebAuthnTest is UnivocityTestHelper {
         (bytes32 rootX, bytes32 rootY) = _p256Key(ROOT_PK);
         ImutableUnivocity fresh = _deployES256(rootX, rootY);
         PublishGrant memory g = _rootGrant(GRANT_ROOT);
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory first =
             _buildConsistencyReceiptES256(_toAcc(leaf0), ROOT_PK);
 
@@ -333,7 +333,7 @@ contract UnivocityDelegationWebAuthnTest is UnivocityTestHelper {
         (bytes32 rootX, bytes32 rootY) = _p256Key(ROOT_PK);
         ImutableUnivocity fresh = _deployES256(rootX, rootY);
         PublishGrant memory g = _rootGrant(GRANT_ROOT_UV);
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory receipt =
             _buildConsistencyReceiptES256(_toAcc(leaf0), ROOT_PK);
 
@@ -619,7 +619,7 @@ contract UnivocityDelegationWebAuthnTest is UnivocityTestHelper {
         (bytes32 rootX, bytes32 rootY) = _p256Key(ROOT_PK);
         fresh = _deployES256(rootX, rootY);
         PublishGrant memory g = _rootGrant(grant);
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory receipt =
             _buildConsistencyReceiptES256(_toAcc(leaf0), DELEGATE_PK);
         receipt.delegationProof = proof;
@@ -645,7 +645,7 @@ contract UnivocityDelegationWebAuthnTest is UnivocityTestHelper {
         (bytes32 rootX, bytes32 rootY) = _p256Key(ROOT_PK);
         ImutableUnivocity fresh = _deployES256(rootX, rootY);
         PublishGrant memory g = _rootGrant(grant);
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory receipt =
             _buildConsistencyReceiptES256(_toAcc(leaf0), DELEGATE_PK);
         receipt.delegationProof = proof;

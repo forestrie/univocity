@@ -72,7 +72,9 @@ contract InclusionVerifierHarness is _Verifier {
         LogState memory log = source.logState(logId);
         return _verifyInclusion(
             inclusionProof.index,
-            _leafCommitment(grantIDTimestampBe, publishGrant),
+            _leafCommitment(
+                inclusionProof.index, grantIDTimestampBe, publishGrant
+            ),
             inclusionProof.path,
             log.accumulator,
             log.size
@@ -133,7 +135,7 @@ contract VerifierTest is Test {
             grantData: hex"00"
         });
         bytes8 idtBe = bytes8(uint64(1));
-        bytes32 leaf = LibLeafEncoding.leafCommitment(idtBe, g);
+        bytes32 leaf = LibLeafEncoding.leafCommitment(0, idtBe, g);
         bytes32[] memory acc = new bytes32[](1);
         acc[0] = leaf;
         MockUnivocal grantMock = new MockUnivocal(logId, acc, 1);
@@ -156,7 +158,7 @@ contract VerifierTest is Test {
             grantData: hex"00"
         });
         bytes8 idtBe = bytes8(uint64(1));
-        bytes32 leaf = LibLeafEncoding.leafCommitment(idtBe, g);
+        bytes32 leaf = LibLeafEncoding.leafCommitment(0, idtBe, g);
         bytes32[] memory acc = new bytes32[](1);
         acc[0] = leaf;
         MockUnivocal grantMock = new MockUnivocal(logId, acc, 1);

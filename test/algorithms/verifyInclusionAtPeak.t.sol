@@ -12,6 +12,7 @@ import {LibLogState} from "@univocity/algorithms/lib/LibLogState.sol";
 import {LogState} from "@univocity/interfaces/types.sol";
 import {Mmr, MmrBuilder} from "../shared/MmrBuilder.sol";
 import {includedRootReference} from "./IncludedRootOracle.sol";
+import {IUnivocityErrors} from "@univocity/interfaces/IUnivocityErrors.sol";
 
 contract AtPeakHarness {
     function atPeak(
@@ -85,9 +86,10 @@ contract VerifyInclusionAtPeakTest is Test {
     AtPeakHarness internal h = new AtPeakHarness();
     GasHarness internal gasH = new GasHarness();
 
-    /// @dev The single-peak check at the maximum height, with 63 siblings,
-    ///    timed through GasHarness: measured 74,007 plus 15%.
-    uint256 internal constant CEILING_MAX_HEIGHT = 85_100;
+    /// @dev The single-peak check at the maximum height the 62 bound
+    ///    allows, with 62 siblings, timed through GasHarness: measured
+    ///    73,144 plus 15%.
+    uint256 internal constant CEILING_MAX_HEIGHT = 84_200;
 
     function _build(uint256 leaves)
         internal
@@ -189,9 +191,10 @@ contract VerifyInclusionAtPeakTest is Test {
         assertFalse(h.atPeak(2, m.nodes[2], path, peak, 7));
     }
 
-    /// @dev The largest anchored size, 2^64 - 1, is one peak of height 63.
-    ///    Its last leaf has the longest committing path and the longest
-    ///    pass over its index's bits.
+    /// @dev The tallest peak a single inclusion path can reach is of height
+    ///    62 (protocol ADR-0072 D10.4): MMR(2^63 - 1), 2^62 leaves, is one
+    ///    such peak. Its last leaf has the longest committing path, and the
+    ///    longest pass over its index's bits, that the bound allows.
     function _maxHeight()
         internal
         view
@@ -203,21 +206,17 @@ contract VerifyInclusionAtPeakTest is Test {
             uint256 size
         )
     {
-        size = type(uint64).max;
-        i = mmrSizeForLeafCount((1 << 63) - 1);
+        size = (1 << 63) - 1;
+        i = mmrSizeForLeafCount((1 << 62) - 1);
         leaf = sha256("last leaf");
-        path = new bytes32[](64);
+        path = new bytes32[](62);
         for (uint256 j = 0; j < path.length; j++) {
             path[j] = sha256(abi.encodePacked(j));
         }
-        bytes32[] memory committing = new bytes32[](63);
-        for (uint256 j = 0; j < committing.length; j++) {
-            committing[j] = path[j];
-        }
-        peak = h.root(i, leaf, committing);
+        peak = h.root(i, leaf, path);
     }
 
-    function test_maxHeight_verifies_oneShortRefused() public view {
+    function test_maxHeight_verifies_oneShortRefused() public {
         (
             uint256 i,
             bytes32 leaf,
@@ -227,11 +226,20 @@ contract VerifyInclusionAtPeakTest is Test {
         ) = _maxHeight();
         bytes32[] memory acc = new bytes32[](1);
         acc[0] = peak;
-        // A 64-sibling path is trimmed to the 63 that reach the peak.
         assertTrue(h.atPeak(i, leaf, path, peak, size));
         assertTrue(h.atSize(i, leaf, path, acc, size));
+        // One sibling more passes the 62 bound: no MMR of 64-bit positions
+        // holds a later size whose path could carry it.
+        bytes32[] memory long = new bytes32[](63);
+        for (uint256 j = 0; j < path.length; j++) {
+            long[j] = path[j];
+        }
+        vm.expectRevert(IUnivocityErrors.PathTooLong.selector);
+        h.atPeak(i, leaf, long, peak, size);
+        vm.expectRevert(IUnivocityErrors.PathTooLong.selector);
+        h.atSize(i, leaf, long, acc, size);
         assembly {
-            mstore(path, 62)
+            mstore(path, 61)
         }
         assertFalse(h.atPeak(i, leaf, path, peak, size));
         assertFalse(h.atSize(i, leaf, path, acc, size));
@@ -259,8 +267,8 @@ contract VerifyInclusionAtPeakTest is Test {
         g0 = gasleft();
         gasH.atSize(i, leaf, path, acc, size);
         uint256 atSize = g0 - gasleft();
-        emit log_named_uint("verifyInclusionAtPeak, 63 siblings", atPeak);
-        emit log_named_uint("verifyInclusionAtSize, 63 siblings", atSize);
+        emit log_named_uint("verifyInclusionAtPeak, 62 siblings", atPeak);
+        emit log_named_uint("verifyInclusionAtSize, 62 siblings", atSize);
         assertLt(atPeak, CEILING_MAX_HEIGHT);
     }
 

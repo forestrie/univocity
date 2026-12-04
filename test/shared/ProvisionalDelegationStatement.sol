@@ -10,6 +10,8 @@ pragma solidity ^0.8.24;
 // encoding that holds TAG ‖ hash contiguously works the same on chain. The
 // signature is a fixed placeholder; nothing on chain checks it.
 
+import {leafValue} from "@univocity/algorithms/leafValue.sol";
+
 /// @notice The statement bytes split around TAG ‖ delegationHash.
 struct SplitStatement {
     bytes prefix;
@@ -54,16 +56,18 @@ library ProvisionalDelegationStatement {
         return abi.encodePacked(s.prefix, tag, h, s.suffix);
     }
 
-    /// @notice The log leaf: sha256(idTimestamp ‖ sha256(statement)), the
-    ///    frozen format of devdocs ARC-0032 §4.4.
+    /// @notice The statement's log leaf at node index `mmrIndex`: the -01
+    ///    leaf over the statement's sha256, its entry-digest (protocol
+    ///    ADR-0072 D1, D2), as PublishedEnforcer rebuilds it.
     function leafFor(
         SplitStatement memory s,
         bytes32 tag,
         bytes32 h,
-        uint64 idTimestamp
+        uint64 idTimestamp,
+        uint64 mmrIndex
     ) internal pure returns (bytes32) {
-        return sha256(
-            abi.encodePacked(idTimestamp, sha256(bytesFor(s, tag, h)))
+        return leafValue(
+            mmrIndex, bytes8(idTimestamp), sha256(bytesFor(s, tag, h))
         );
     }
 

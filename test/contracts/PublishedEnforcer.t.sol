@@ -14,6 +14,7 @@ import {
     ProvisionalDelegationStatement,
     SplitStatement
 } from "../shared/ProvisionalDelegationStatement.sol";
+import {MmrProfile01Vectors} from "../fixtures/MmrProfile01Vectors.sol";
 
 /// @notice PublishedEnforcer refuses a delegation unless a statement that
 ///    holds TAG ‖ delegationHash is anchored in the log its terms name
@@ -58,7 +59,10 @@ contract PublishedEnforcerTest is Test {
         uint256 index;
         for (uint256 i = 0; i < LOG_LEAVES; i++) {
             bytes32 leaf = i == at
-                ? st.leafFor(enforcer.DELEGATION_TAG(), hash, ID_TS)
+                // forge-lint: disable-next-line(unsafe-typecast)
+                ? st.leafFor(
+                    enforcer.DELEGATION_TAG(), hash, ID_TS, uint64(m.size)
+                )
                 : sha256(abi.encodePacked(i));
             uint256 ix = m.append(leaf);
             if (i == at) index = ix;
@@ -92,6 +96,70 @@ contract PublishedEnforcerTest is Test {
         enforcer.beforeHook(
             terms, args, bytes32(0), "", h, address(0xD1), address(0xD2)
         );
+    }
+
+    /// @notice The protocol's ERC-7710 statement vectors: from each
+    ///    publication's prefix, suffix, idtimestamp and node index the
+    ///    enforcer rebuilds the -01 leaf over the statement's entry-digest
+    ///    (protocol ADR-0072 D1, D2) and finds it anchored. The log holds
+    ///    filler leaves up to the vector's index, the statement leaf there,
+    ///    and is anchored whole.
+    function test_publicationVectors_pass() public {
+        MmrProfile01Vectors.PublicationVector[] memory rows =
+            MmrProfile01Vectors.publications();
+        assertGt(rows.length, 0);
+        for (uint256 i = 0; i < rows.length; i++) {
+            MmrProfile01Vectors.PublicationVector memory r = rows[i];
+            Mmr memory m = MmrBuilder.create(64);
+            for (uint256 j = 0; m.size < r.mmrIndex; j++) {
+                m.append(sha256(abi.encodePacked("filler", j)));
+            }
+            assertEq(m.append(r.leaf), r.mmrIndex, r.name);
+            m.append(sha256("after"));
+            // forge-lint: disable-next-line(unsafe-typecast)
+            instance.setLogState(LOG, m.accumulatorAt(m.size), uint64(m.size));
+            bytes memory args = abi.encode(
+                PublishedEnforcer.PublishedArgs({
+                    prefix: r.prefix,
+                    suffix: r.suffix,
+                    idTimestamp: r.idTimestamp,
+                    mmrIndex: r.mmrIndex,
+                    path: m.pathAt(r.mmrIndex, m.size)
+                })
+            );
+            _beforeHook(_terms(address(instance), LOG), args, r.delegationHash);
+        }
+    }
+
+    /// @notice The leaf binds its node index (D1): the same publication
+    ///    presented at a neighbouring leaf's index, with that leaf's path,
+    ///    is refused.
+    function test_publicationAtAnotherIndex_refused() public {
+        MmrProfile01Vectors.PublicationVector memory r =
+            MmrProfile01Vectors.publications()[0];
+        Mmr memory m = MmrBuilder.create(64);
+        for (uint256 j = 0; m.size < r.mmrIndex; j++) {
+            m.append(sha256(abi.encodePacked("filler", j)));
+        }
+        m.append(r.leaf);
+        uint256 next = m.append(r.leaf);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        instance.setLogState(LOG, m.accumulatorAt(m.size), uint64(m.size));
+        bytes memory args = abi.encode(
+            PublishedEnforcer.PublishedArgs({
+                prefix: r.prefix,
+                suffix: r.suffix,
+                idTimestamp: r.idTimestamp,
+                mmrIndex: next,
+                path: m.pathAt(next, m.size)
+            })
+        );
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                PublishedEnforcer.NotPublished.selector, r.delegationHash, LOG
+            )
+        );
+        _beforeHook(_terms(address(instance), LOG), args, r.delegationHash);
     }
 
     function test_anchoredStatement_passes() public {
@@ -143,7 +211,7 @@ contract PublishedEnforcerTest is Test {
     function test_wrongIdTimestamp_refused() public {
         Mmr memory m = MmrBuilder.create(8);
         uint256 index =
-            m.append(st.leafFor(enforcer.DELEGATION_TAG(), HOP, ID_TS));
+            m.append(st.leafFor(enforcer.DELEGATION_TAG(), HOP, ID_TS, 0));
         instance.setLogState(LOG, m.accumulatorAt(1), 1);
         bytes memory args = abi.encode(
             PublishedEnforcer.PublishedArgs({
@@ -260,7 +328,10 @@ contract PublishedEnforcerTest is Test {
         uint256 index;
         for (uint256 i = 0; i < LOG_LEAVES; i++) {
             bytes32 leaf = i == 4
-                ? st.leafFor(enforcer.DELEGATION_TAG(), HOP, ID_TS)
+                // forge-lint: disable-next-line(unsafe-typecast)
+                ? st.leafFor(
+                    enforcer.DELEGATION_TAG(), HOP, ID_TS, uint64(m.size)
+                )
                 : sha256(abi.encodePacked(i));
             uint256 ix = m.append(leaf);
             if (i == 4) index = ix;

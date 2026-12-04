@@ -3,7 +3,12 @@ pragma solidity ^0.8.24;
 
 // Computes the implied MMR root from a node hash and inclusion proof.
 // Implements the included_root algorithm from
-// draft-bryce-cose-receipts-mmr-profile.
+// draft-ietf-scitt-receipts-mmr-profile-01 section 6, with the bound of
+// its section 6.1 step 2 (protocol ADR-0072 D10.4): every single-path
+// entry point here (includedRoot and the verifyInclusion family) refuses
+// index_height(index) + len(path) > 62, and the index 2^64 - 1, with
+// PathTooLong before it walks or reads a peak. includedRootByLeafIndex
+// is unbounded: the consistency fold shares it (D10.9).
 // For a valid COSE receipt of inclusion, the returned root can be used as the
 // detached payload to verify the receipt's signature.
 // VerifyInclusion follows go-merklelog/mmr/verify.go: proven root must equal
@@ -19,6 +24,8 @@ import {
     leafCount,
     peakIndex
 } from "@univocity/algorithms/peaks.sol";
+import {MAX_INCLUDED_PATH_HEIGHT} from "@univocity/algorithms/constants.sol";
+import {IUnivocityErrors} from "@univocity/interfaces/IUnivocityErrors.sol";
 
 /// @notice Verify that a node is included in the MMR committed to by
 ///    accumulator (with non-empty proof). Matches go-merklelog/mmr
@@ -31,7 +38,7 @@ import {
 /// @param mmrSize Number of nodes in the MMR (last index + 1).
 /// @return True if includedRoot matches the committing peak. Proof may be
 ///    empty (e.g. first leaf in single-peak MMR); pass the caller's path
-///    from calldata.
+///    from calldata. Reverts PathTooLong past the 62 bound.
 function verifyInclusion(
     uint256 leafMMRIndex,
     bytes32 nodeHash,
@@ -39,12 +46,15 @@ function verifyInclusion(
     bytes32[] memory accumulator,
     uint256 mmrSize
 ) pure returns (bool) {
+    (uint256 g, uint256 leafIndex) =
+        boundedHeightAndLastLeaf(leafMMRIndex, proof.length);
     if (mmrSize == 0) return false;
 
     bytes32 root = proofLengthRoot(accumulator, mmrSize, proof.length);
     if (root == bytes32(0)) return false;
 
-    return root == includedRoot(leafMMRIndex, nodeHash, proof);
+    return root
+        == includedRootByLeafIndex(leafMMRIndex, g, leafIndex, nodeHash, proof);
 }
 
 /// @notice Length of the path from node `index` to the peak that commits it
@@ -82,6 +92,8 @@ function committingPathLength(uint256 index, uint256 mmrSize)
 /// @param accumulator Peak hashes for MMR(mmrSize), as peaks() orders them.
 /// @param mmrSize Number of nodes in the anchored MMR.
 /// @return True if the trimmed path proves the leaf against its peak.
+///    Reverts PathTooLong when the path as presented, before trimming,
+///    passes the 62 bound.
 function verifyInclusionAtSize(
     uint256 leafMMRIndex,
     bytes32 leafHash,
@@ -89,8 +101,9 @@ function verifyInclusionAtSize(
     bytes32[] memory accumulator,
     uint256 mmrSize
 ) pure returns (bool) {
+    (uint256 g,) = boundedHeightAndLastLeaf(leafMMRIndex, proof.length);
     if (leafMMRIndex >= mmrSize) return false;
-    if (indexHeight(leafMMRIndex) != 0) return false;
+    if (g != 0) return false;
     uint256 n = committingPathLength(leafMMRIndex, mmrSize);
     if (proof.length < n) return false;
     return
@@ -116,6 +129,8 @@ function verifyInclusionAtSize(
 /// @param mmrSize Number of nodes in the anchored MMR; an incomplete size,
 ///    which no anchored size is, is refused.
 /// @return True if the trimmed path proves the leaf against `peak`.
+///    Reverts PathTooLong when the path as presented, before trimming,
+///    passes the 62 bound.
 function verifyInclusionAtPeak(
     uint256 leafMMRIndex,
     bytes32 leafHash,
@@ -123,12 +138,13 @@ function verifyInclusionAtPeak(
     bytes32 peak,
     uint256 mmrSize
 ) pure returns (bool) {
-    if (leafMMRIndex >= mmrSize) return false;
     // A leaf's MMR index is the size of the complete MMR before it, so the
-    // leaf count at that size is the leaf's index. No interior node's index
-    // is a complete size, so `isLeaf` is the leaf-only check.
-    (uint256 leafIndex, bool isLeaf) = peaksBitmapComplete(leafMMRIndex);
-    if (!isLeaf) return false;
+    // leaf count at that size is the leaf's index, and its height is 0. No
+    // interior node's index is a complete size.
+    (uint256 g, uint256 leafIndex) =
+        boundedHeightAndLastLeaf(leafMMRIndex, proof.length);
+    if (leafMMRIndex >= mmrSize) return false;
+    if (g != 0) return false;
     (uint256 leaves, bool complete) = peaksBitmapComplete(mmrSize);
     if (!complete) return false;
     // Both sizes are complete and leafMMRIndex < mmrSize, so leafIndex <
@@ -163,6 +179,30 @@ function heightAndLastLeaf(uint256 i)
     bool isLeaf;
     (leafIndex, isLeaf) = peaksBitmapComplete(i);
     if (!isLeaf) g = indexHeight(i);
+}
+
+/// @notice heightAndLastLeaf for a single inclusion path from an untrusted
+///    source, after the bound of draft -01 section 6.1 step 2 (protocol
+///    ADR-0072 D10.4): it reverts PathTooLong when index_height(i) +
+///    pathLength exceeds 62, and for any i from 2^64 - 1 up, which has no
+///    64-bit position (as go-merklelog's IncludedRootChecked). Every node
+///    value commits its position, so a path past the bound could not reach
+///    a peak anyway; the revert names the refusal.
+/// @dev Within the bound every node the walk reaches has an index below
+///    2^64 - 2, so its uint64 position casts cannot truncate.
+/// @param i Zero-based MMR index of the node.
+/// @param pathLength Number of siblings in the path, as presented.
+/// @return g Height of the node: 0 for a leaf.
+/// @return leafIndex Zero-based index of the last leaf beneath the node.
+function boundedHeightAndLastLeaf(uint256 i, uint256 pathLength)
+    pure
+    returns (uint256 g, uint256 leafIndex)
+{
+    if (i >= type(uint64).max) revert IUnivocityErrors.PathTooLong();
+    (g, leafIndex) = heightAndLastLeaf(i);
+    if (g + pathLength > MAX_INCLUDED_PATH_HEIGHT) {
+        revert IUnivocityErrors.PathTooLong();
+    }
 }
 
 /// @notice includedRoot from a node of known height, reading each step's
@@ -213,7 +253,8 @@ function includedRootByLeafIndex(
 }
 
 /// @notice Storage variant of verifyInclusion; reads peak from storage via
-///    proofLengthRootStorage (no full accumulator copy to memory).
+///    proofLengthRootStorage (no full accumulator copy to memory). Reverts
+///    PathTooLong past the 62 bound.
 function verifyInclusionStorage(
     uint256 leafMMRIndex,
     bytes32 nodeHash,
@@ -221,12 +262,15 @@ function verifyInclusionStorage(
     bytes32[] storage accumulator,
     uint256 mmrSize
 ) view returns (bool) {
+    (uint256 g, uint256 leafIndex) =
+        boundedHeightAndLastLeaf(leafMMRIndex, proof.length);
     if (mmrSize == 0) return false;
 
     bytes32 root = proofLengthRootStorage(accumulator, mmrSize, proof.length);
     if (root == bytes32(0)) return false;
 
-    return root == includedRoot(leafMMRIndex, nodeHash, proof);
+    return root
+        == includedRootByLeafIndex(leafMMRIndex, g, leafIndex, nodeHash, proof);
 }
 
 /// @notice Returns the peak hash that commits a proof of the given length
@@ -273,11 +317,12 @@ function proofLengthRootStorage(
 /// @param nodeHash The hash of the node whose inclusion is being proven.
 /// @param proof The sibling hashes required to produce the root from nodeHash.
 /// @return root The root hash produced by applying the proof to nodeHash.
-///    If proof is empty, returns nodeHash unchanged.
+///    If proof is empty, returns nodeHash unchanged. Reverts PathTooLong
+///    past the 62 bound (boundedHeightAndLastLeaf).
 function includedRoot(uint256 i, bytes32 nodeHash, bytes32[] calldata proof)
     pure
     returns (bytes32 root)
 {
-    (uint256 g, uint256 leafIndex) = heightAndLastLeaf(i);
+    (uint256 g, uint256 leafIndex) = boundedHeightAndLastLeaf(i, proof.length);
     return includedRootByLeafIndex(i, g, leafIndex, nodeHash, proof);
 }

@@ -14,8 +14,8 @@ import {ALG_ES256, ALG_KS256} from "@univocity/cosecbor/constants.sol";
 ///
 /// ## Authorization model (enforced rules)
 /// 1. **First checkpoint ever (root):** The first checkpoint establishes the
-///    root authority log. Grant is self-inclusion (index 0; path length up to
-///    MAX_HEIGHT). The signer key is supplied in grantData (verify-only; no
+///    root authority log. Grant is self-inclusion (index 0; path within the
+///    62 bound). The signer key is supplied in grantData (verify-only; no
 ///    on-chain recovery). For the root's first checkpoint that key must match
 ///    the bootstrap key and grantData must equal bootstrap key bytes (prevents
 ///    front-running). Submission is permissionless; CheckpointPublished

@@ -92,7 +92,7 @@ abstract contract AnchoredLogFixture is Test {
     }
 
     function _grantLeaf(PublishGrant memory g) private pure returns (bytes32) {
-        return LibLeafEncoding.leafCommitment(GRANT_IDTIMESTAMP, g);
+        return LibLeafEncoding.leafCommitment(0, GRANT_IDTIMESTAMP, g);
     }
 
     function _bootstrapReceipt(bytes32[] memory acc, uint256 size)

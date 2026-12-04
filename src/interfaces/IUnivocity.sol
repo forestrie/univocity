@@ -52,11 +52,13 @@ interface IUnivocity is IUnivocityEvents {
     ///    optional pre-decoded inclusion proof (plan 0016).
     /// @param consistencyParts Pre-decoded (protectedHeader, signature,
     ///    consistencyProofs, delegationProof). No COSE/CBOR parse.
-    /// @param grantInclusionProof Pre-decoded (index, path). Root's first
-    ///    checkpoint: index 0, path length up to MAX_HEIGHT. Other checkpoints:
-    ///    inclusion in grant's owner (path length up to MAX_HEIGHT).
+    /// @param grantInclusionProof Pre-decoded (index, path): the grant
+    ///    leaf's node index, which the leaf commits, and its path. Root's
+    ///    first checkpoint: index 0. Other checkpoints: inclusion in the
+    ///    grant's owner. index_height(index) + path length must not exceed
+    ///    62, or the call reverts PathTooLong (protocol ADR-0072 D10.4).
     /// @param grantIDTimestampBe Big-endian idtimestamp of included grant
-    ///    content (for leaf commitment).
+    ///    content; the contract writes ts-leaf-data 0x01 ‖ it (D1).
     /// @param publishGrant LogId, grant flags, max_height, min_growth for leaf
     ///    commitment and bounds; any sender may submit.
     function publishCheckpoint(

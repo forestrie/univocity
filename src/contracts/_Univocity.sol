@@ -163,9 +163,9 @@ abstract contract _Univocity is IUnivocity, IUnivocityErrors {
     /// @notice Publish a checkpoint from a pre-decoded consistency receipt
     ///    and optional inclusion proof (grant).
     /// @dev Authorization: target = publishGrant.logId. Root not yet set:
-    ///   first checkpoint ever; grant = self-inclusion (index 0, path length
-    ///   up to MAX_HEIGHT); signer key (from grantData) must match bootstrap
-    ///   key; grantData must equal bootstrap key bytes (rule 1).
+    ///   first checkpoint ever; grant = self-inclusion (index 0, path
+    ///   within the 62 bound); signer key (from grantData) must match
+    ///   bootstrap key; grantData must equal bootstrap key bytes (rule 1).
     ///   First checkpoint to a new log: ownerLogId required; inclusion
     ///   verified against owner; kind from grant (rule 2, 3).
     ///   Extend existing log: inclusion verified against config.authLogId
@@ -278,18 +278,16 @@ abstract contract _Univocity is IUnivocity, IUnivocityErrors {
             // new tree.
             if (claimedSize < 1) revert FirstCheckpointSizeTooSmall();
 
-            // Root's first checkpoint: grant is self-inclusion at index 0;
-            // path may be any length up to MAX_HEIGHT (claimedSize >= 1).
+            // Root's first checkpoint: grant is self-inclusion at index 0
+            // (claimedSize >= 1). verifyInclusion bounds the path at 62
+            // (PathTooLong, protocol ADR-0072 D10.4).
             if (grantInclusionProof.index != 0) {
                 revert InvalidPaymentReceipt();
-            }
-            if (grantInclusionProof.path.length > MAX_HEIGHT) {
-                revert ProofPayloadExceedsMaxHeight();
             }
 
             if (!verifyInclusion(
                     0,
-                    _leafCommitment(grantIDTimestampBe, publishGrant),
+                    _leafCommitment(0, grantIDTimestampBe, publishGrant),
                     grantInclusionProof.path,
                     accMem,
                     claimedSize
@@ -376,9 +374,8 @@ abstract contract _Univocity is IUnivocity, IUnivocityErrors {
         }
 
         LogState storage ownerLog = _logs[authLogId];
-        if (grantInclusionProof.path.length > MAX_HEIGHT) {
-            revert ProofPayloadExceedsMaxHeight();
-        }
+        // verifyGrantInclusionStorage bounds the path at 62 (PathTooLong,
+        // protocol ADR-0072 D10.4) before it builds the leaf.
         // An empty path is a PROOF, not a missing proof. It asserts the grant
         // leaf IS one of the owner's accumulator peaks, so there is no sibling
         // to hash against. This is the normal shape whenever the grant leaf is

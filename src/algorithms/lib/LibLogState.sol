@@ -7,11 +7,19 @@ import {
     verifyInclusionStorage as _verifyInclusionStorage
 } from "@univocity/algorithms/includedRoot.sol";
 import {committingPeakIndex} from "@univocity/algorithms/peaks.sol";
+import {leafValue} from "@univocity/algorithms/leafValue.sol";
 
-function _leafCommitment(bytes8 grantIDTimestampBe, PublishGrant calldata g)
-    pure
-    returns (bytes32)
-{
+/// @notice The grant's leaf at node index `mmrIndex`, read from calldata:
+///    the -01 leaf (leafValue) over the grant's inner hash, its
+///    entry-digest (protocol ADR-0072 D1, D3). The contract keeps
+///    grantIDTimestampBe in calldata and writes the ts-leaf-data
+///    0x01 ‖ grantIDTimestampBe itself. LibLeafEncoding.leafCommitment is
+///    the memory copy for scripts and tests.
+function _leafCommitment(
+    uint64 mmrIndex,
+    bytes8 grantIDTimestampBe,
+    PublishGrant calldata g
+) pure returns (bytes32) {
     bytes32 inner = sha256(
         abi.encodePacked(
             g.logId,
@@ -22,7 +30,7 @@ function _leafCommitment(bytes8 grantIDTimestampBe, PublishGrant calldata g)
             g.grantData
         )
     );
-    return sha256(abi.encodePacked(grantIDTimestampBe, inner));
+    return leafValue(mmrIndex, grantIDTimestampBe, inner);
 }
 
 library LibLogState {
@@ -97,11 +105,11 @@ library LibLogState {
         LogState storage log,
         PublishGrant calldata publishGrant,
         bytes8 grantIDTimestampBe,
-        uint256 index,
+        uint64 index,
         bytes32[] calldata proof
     ) internal view returns (bool) {
         bytes32 leafCommitment = _leafCommitment(
-            grantIDTimestampBe, publishGrant
+            index, grantIDTimestampBe, publishGrant
         );
         return _verifyInclusionStorage(
             index, leafCommitment, proof, log.accumulator, log.size

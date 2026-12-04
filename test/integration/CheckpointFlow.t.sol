@@ -140,7 +140,7 @@ contract CheckpointFlowTest is Test, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(ks256Signer)
         );
-        bytes32 leaf0 = LibLeafEncoding.leafCommitment(IDTIMESTAMP_0, g);
+        bytes32 leaf0 = LibLeafEncoding.leafCommitment(0, IDTIMESTAMP_0, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceipt(_toAcc(leaf0));
         fresh.publishCheckpoint(
@@ -434,7 +434,8 @@ contract CheckpointFlowTest is Test, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(ks256Signer)
         );
-        bytes32 authLeaf0 = LibLeafEncoding.leafCommitment(IDTIMESTAMP_0, g0);
+        bytes32 authLeaf0 =
+            LibLeafEncoding.leafCommitment(0, IDTIMESTAMP_0, g0);
         univocity.publishCheckpoint(
             _buildConsistencyReceipt(_toAcc(authLeaf0)),
             _emptyInclusionProof(),
@@ -452,7 +453,7 @@ contract CheckpointFlowTest is Test, IUnivocityEvents {
             abi.encodePacked(ks256Signer)
         );
         bytes32 targetLeaf =
-            LibLeafEncoding.leafCommitment(IDTIMESTAMP_1, gTarget);
+            LibLeafEncoding.leafCommitment(1, IDTIMESTAMP_1, gTarget);
         ConsistencyReceipt memory consistency1 =
             _buildConsistencyReceipt1To3(authLeaf0, targetLeaf);
         vm.prank(BOOTSTRAP);
@@ -483,7 +484,8 @@ contract CheckpointFlowTest is Test, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(ks256Signer)
         );
-        bytes32 authLeaf0 = LibLeafEncoding.leafCommitment(IDTIMESTAMP_0, g0);
+        bytes32 authLeaf0 =
+            LibLeafEncoding.leafCommitment(0, IDTIMESTAMP_0, g0);
         univocity.publishCheckpoint(
             _buildConsistencyReceipt(_toAcc(authLeaf0)),
             _emptyInclusionProof(),
@@ -501,7 +503,7 @@ contract CheckpointFlowTest is Test, IUnivocityEvents {
             abi.encodePacked(ks256Signer)
         );
         bytes32 targetLeaf =
-            LibLeafEncoding.leafCommitment(IDTIMESTAMP_1, gTarget);
+            LibLeafEncoding.leafCommitment(1, IDTIMESTAMP_1, gTarget);
         ConsistencyReceipt memory consistency1 =
             _buildConsistencyReceipt1To3(authLeaf0, targetLeaf);
         vm.prank(BOOTSTRAP);
@@ -552,7 +554,8 @@ contract CheckpointFlowTest is Test, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(ks256Signer)
         );
-        bytes32 authLeaf0 = LibLeafEncoding.leafCommitment(IDTIMESTAMP_0, g0);
+        bytes32 authLeaf0 =
+            LibLeafEncoding.leafCommitment(0, IDTIMESTAMP_0, g0);
         univocity.publishCheckpoint(
             _buildConsistencyReceipt(_toAcc(authLeaf0)),
             _emptyInclusionProof(),
@@ -570,10 +573,10 @@ contract CheckpointFlowTest is Test, IUnivocityEvents {
             abi.encodePacked(ks256Signer)
         );
         bytes32 targetLeaf1 =
-            LibLeafEncoding.leafCommitment(IDTIMESTAMP_1, gTarget);
+            LibLeafEncoding.leafCommitment(1, IDTIMESTAMP_1, gTarget);
         bytes8 idtimestamp2 = bytes8(uint64(2));
         bytes32 targetLeaf2 =
-            LibLeafEncoding.leafCommitment(idtimestamp2, gTarget);
+            LibLeafEncoding.leafCommitment(1, idtimestamp2, gTarget);
         ConsistencyReceipt memory consistency1to2 =
             _buildConsistencyReceipt1To3(authLeaf0, targetLeaf1);
         vm.prank(BOOTSTRAP);

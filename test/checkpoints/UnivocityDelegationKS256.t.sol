@@ -24,7 +24,7 @@ contract UnivocityDelegationKS256Test is UnivocityTestHelper {
         (bytes32 delegateX, bytes32 delegateY) = _p256Key(DELEGATE_PK);
         ImutableUnivocity fresh = _deployKS256(ksRoot);
         PublishGrant memory g = _ks256RootGrant(ksRoot);
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
 
         ConsistencyReceipt memory receipt =
             _buildConsistencyReceiptES256(_toAcc(leaf0), DELEGATE_PK);
@@ -53,7 +53,7 @@ contract UnivocityDelegationKS256Test is UnivocityTestHelper {
         (bytes32 delegateX, bytes32 delegateY) = _p256Key(DELEGATE_PK);
         ImutableUnivocity fresh = _deployKS256(ksRoot);
         PublishGrant memory g = _ks256RootGrant(ksRoot);
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory first =
             _buildConsistencyReceipt(_toAcc(leaf0));
 
