@@ -52,7 +52,7 @@ Signer, payer, and submitter are independent. The contract does **not** verify
   first checkpoint signed by the bootstrap key establishes `rootLogId`. No
   separate “create authority” tx.
 - **Root log publishing:** **First checkpoint ever:** self-inclusion (index 0;
-  path length up to MAX_HEIGHT); receipt signer must match bootstrap key. **Root extension (after
+  path bounded at 62, PathTooLong, protocol ADR-0072 D10.4); receipt signer must match bootstrap key. **Root extension (after
   creation):** requires a **grant** (inclusion proof) in the root;
   `publishGrant.ownerLogId == rootLogId`; any sender with a valid grant may
   publish (permissionless).
@@ -85,8 +85,8 @@ Payment is evidenced by a **pre-decoded inclusion proof** against the
 log’s **owner** (root log for first bootstrap; owning auth log for data
 logs; parent for child auth logs):
 
-- **First checkpoint (bootstrap):** No prior log; index 0; path length up to
-  MAX_HEIGHT; only bootstrap may call. Receipt signer must match bootstrap
+- **First checkpoint (bootstrap):** No prior log; index 0; path bounded at 62
+  (PathTooLong, protocol ADR-0072 D10.4); only bootstrap may call. Receipt signer must match bootstrap
   key (prevents front-running; see RootSignerMustMatchBootstrap). Leaf
   commitment verified as the first leaf in the new root log.
 - **Root extension (after creation):** Caller must supply `InclusionProof`
@@ -182,8 +182,8 @@ paymentIDTimestampBe, PublishGrant calldata publishGrant)`.
   consistencyProofs[], delegationProof). No COSE/CBOR parse on-chain for the
   consistency receipt.
 - **InclusionProof:** Pre-decoded (index, path). Root's first checkpoint:
-  index 0, path length up to MAX_HEIGHT. Root extension and all other logs:
-  inclusion proof against the log's authLogId (path length up to MAX_HEIGHT).
+  index 0, path bounded at 62 (PathTooLong). Root extension and all other logs:
+  inclusion proof against the log's authLogId (path bounded at 62; leaf is the -01 leaf_value, protocol ADR-0072 D1, D3).
 - Consistency proof chain is run in memory; detached payload is
   `sha256(abi.encodePacked(accumulator))`; signature verified with bootstrap
   or delegated key. Then bounds and (where required) inclusion proof are
