@@ -146,7 +146,8 @@ function readShortestHead(bytes memory data, uint256 off, uint256 len)
 /// @notice Step over the CBOR item at `off`, a label's value at depth 0,
 ///    and return the offset after it. It checks only that the item is
 ///    well-formed (RFC 8949 section 3 and Appendix F) and nests at most
-///    MAX_HEADER_VALUE_DEPTH (16) deep: lengths may be indefinite and heads
+///    16 deep (ADR-0072 D6, ADR-0075 D1; eight frames in each of the two
+///    words of scratch space): lengths may be indefinite and heads
 ///    longer than they need; a float's form, a nested map's keys and the
 ///    UTF-8 of text are not looked at. A chunk of an indefinite-length
 ///    string must be a definite string of its string's major type, judged

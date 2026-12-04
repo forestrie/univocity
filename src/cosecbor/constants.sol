@@ -59,9 +59,3 @@ int64 constant LABEL_ALG = 1;
 int64 constant LABEL_CRIT = 2;
 int64 constant LABEL_VDS = 395;
 uint64 constant VDS_MMR_SHA256 = 3;
-
-// === Protected-header value nesting (ADR-0072 D6, ADR-0075 D1) ===
-// The deepest an item may nest inside a label's value, which is depth 0.
-// cosecbor's stepOver holds exactly this many frames, eight in each of the
-// two words of scratch space, so a change here is a change there.
-uint256 constant MAX_HEADER_VALUE_DEPTH = 16;
