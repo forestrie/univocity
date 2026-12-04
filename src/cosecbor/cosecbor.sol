@@ -4,325 +4,695 @@ pragma solidity ^0.8.24;
 import {
     MAJOR_TYPE_UINT,
     MAJOR_TYPE_NEGINT,
-    MAJOR_TYPE_BYTES,
     MAJOR_TYPE_STRING,
     MAJOR_TYPE_ARRAY,
     MAJOR_TYPE_MAP,
-    MAJOR_TYPE_SIMPLE,
-    ALG_ES256,
-    ALG_KS256,
-    SECP256K1_HALF_N
+    MAJOR_TYPE_TAG,
+    SECP256K1_HALF_N,
+    LABEL_ALG,
+    LABEL_CRIT,
+    LABEL_VDS,
+    VDS_MMR_SHA256
 } from "@univocity/cosecbor/constants.sol";
 import {P256} from "@openzeppelin/contracts/utils/cryptography/P256.sol";
 import {
     SignatureChecker
 } from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
-import {
-    WitnetBuffer
-} from "witnet-solidity-bridge/contracts/libs/WitnetBuffer.sol";
 
-/// @notice COSE_Sign1 decoding and signature verification; CBOR decoding for
-///    protected headers. Single module (cosecbor) with free functions.
-/// @dev Uses WitnetBuffer for safe buffer operations (Trail of Bits audited).
-
-using WitnetBuffer for WitnetBuffer.Buffer;
+/// @notice COSE_Sign1 signature verification, and the reading of a
+///    protected header it needs. Single module (cosecbor) with free
+///    functions.
+///
+///    A protected header is read as protocol ADR-0072 D6 and D7 say, as
+///    ADR-0075 amends them. The map and its labels are strict: a definite
+///    map in shortest form that fills the header, its labels integers
+///    within int64 or definite text strings, in shortest form and strictly
+///    increasing in bytewise order. The value of every label is stepped
+///    over first, checked only for being well-formed and nesting at most
+///    16 deep. The values the contract reads (alg, crit, vds and the
+///    signed tree size) are then read by value, whatever the width of
+///    their heads. Each reject reason the protocol's vectors name maps to
+///    one error here; test/checkpoints/Kat39Vectors.t.sol holds the map.
+/// @dev Decisions:
+///    https://github.com/forestrie/protocol/blob/main/adr/adr-0075-receipt-header-values-are-stepped-over.md
+///    Reference reader: protocol scripts/check-vectors.py
+///    (d6_protected_header, step_over, consistency_header_verdict).
 
 // === Errors ===
 error UnsupportedAlgorithm(int64 alg);
 error InvalidSignatureLength(uint256 expected, uint256 actual);
+/// @notice The protected header is not well-formed CBOR, or breaks a rule
+///    of the map or its labels: truncated, malformed, a map or label head
+///    that is indefinite or not in shortest form, a header that is not a
+///    map, or bytes after the map.
 error InvalidCoseCborStructure();
 error SignatureVerificationFailed();
 error ClaimNotFound(int64 key);
+/// @notice A label that is neither an integer nor a text string, or a
+///    value the contract reads that is not of its type.
 error UnexpectedMajorType(uint8 actual, uint8 expected);
-/// @notice A protected header map carries the same key twice. Verifiers
+/// @notice A protected header map carries the same label twice. Verifiers
 ///    that read first and last occurrences would disagree on the value.
-error DuplicateHeaderLabel(int64 key);
-/// @notice A protected header map's keys are not in canonical order
-///    (RFC 8949 section 4.2.1: shorter encoding first, then bytewise).
-///    The sealer's encoder sorts them and the Go decoder rejects any
-///    other order; `key` is the first key found out of place.
-error HeaderLabelOrder(int64 key);
+///    `offset` is where the second one starts.
+error DuplicateHeaderLabel(uint256 offset);
+/// @notice A protected header's labels do not strictly increase in
+///    bytewise order (ADR-0075 D2). `offset` is where the first label out
+///    of place starts.
+error HeaderLabelOrder(uint256 offset);
 /// @notice A CBOR integer whose magnitude does not fit int64 where a COSE
 ///    label or algorithm id is expected. Read through a wrapping cast,
 ///    2^64 - 65933 would alias the tree-size-2 label.
 error IntegerOutOfRange(uint64 magnitude);
+/// @notice A protected header value nests deeper than 16 (protocol
+///    ADR-0072 D6, ADR-0075 D1: the label's value is depth 0).
+error NestingTooDeep();
+/// @notice A receipt's protected header has no vds (label 395), or one
+///    other than 3, the MMR profile (ADR-0072 D7).
+error UnsupportedVds();
+/// @notice A protected header's crit (label 2) is not a non-empty array
+///    of labels present in the header that this verifier implements
+///    (RFC 9052 section 3.1, ADR-0072 D6.4, ADR-0075 D3).
+error UnsupportedCrit();
 
-// ============ CBOR primitives (shared) ============
+// ============ CBOR heads ============
 
-/// @notice Read the initial byte of the next item, reverting when the
-///    buffer is exhausted. WitnetBuffer.readUint8 alone reads one byte
-///    past the end of the data rather than reverting.
-function readInitialByte(WitnetBuffer.Buffer memory buf) pure returns (uint8) {
-    if (buf.cursor >= buf.data.length) revert InvalidCoseCborStructure();
-    return buf.readUint8();
+/// @notice The byte at `off` of `data`. The caller checks `off` is in
+///    bounds.
+function byteAt(bytes memory data, uint256 off) pure returns (uint256 b) {
+    assembly ("memory-safe") {
+        b := byte(0, mload(add(add(data, 0x20), off)))
+    }
 }
 
-/// @notice Read a CBOR argument (integer value or length) in its
-///    shortest form only (RFC 8949 section 4.2.1): an argument that would
-///    fit a shorter encoding, or the reserved and indefinite additional
-///    information values 28-31, reverts InvalidCoseCborStructure. The
-///    sealer's encoder is deterministic and the Go decoder rejects the
-///    same bytes; accepting a longer form here would anchor a checkpoint
-///    that verifier does not read.
-function readLength(WitnetBuffer.Buffer memory buf, uint8 additionalInfo)
+/// @notice The head of the CBOR item at `off`, of any width (RFC 8949
+///    section 3): its major type, additional information and argument,
+///    and the offset after it. Additional information 31, an indefinite
+///    length or the break code, comes back with argument 0 for the caller
+///    to handle. Reverts InvalidCoseCborStructure for a head that runs
+///    past `len`, reserved additional information 28 to 30, and 31 on an
+///    integer, a negative integer or a tag.
+function readHead(bytes memory data, uint256 off, uint256 len)
     pure
-    returns (uint64)
+    returns (uint256 major, uint256 info, uint256 arg, uint256 next)
 {
-    if (additionalInfo < 24) {
-        return additionalInfo;
-    }
-    uint64 value;
-    if (additionalInfo == 24) {
-        // WitnetBuffer.readUint8 permits cursor == data.length: it reads
-        // the byte after the array and leaves the cursor one past the end,
-        // so a caller's later `data.length - cursor` underflows. The wider
-        // reads below carry their own bound; this branch needs the same
-        // one, stated explicitly so a header truncated after the 0x18
-        // initial byte gives the structural error (FOR-568 S-2).
-        if (buf.cursor >= buf.data.length) revert InvalidCoseCborStructure();
-        value = buf.readUint8();
-        if (value < 24) revert InvalidCoseCborStructure();
-    } else if (additionalInfo == 25) {
-        value = buf.readUint16();
-        if (value < 1 << 8) revert InvalidCoseCborStructure();
-    } else if (additionalInfo == 26) {
-        value = buf.readUint32();
-        if (value < 1 << 16) revert InvalidCoseCborStructure();
-    } else if (additionalInfo == 27) {
-        value = buf.readUint64();
-        if (value < 1 << 32) revert InvalidCoseCborStructure();
-    } else {
+    unchecked {
+        if (off >= len) revert InvalidCoseCborStructure();
+        uint256 word;
+        assembly ("memory-safe") {
+            word := mload(add(add(data, 0x20), off))
+        }
+        major = word >> 253;
+        info = (word >> 248) & 0x1f;
+        if (info < 24) return (major, info, info, off + 1);
+        if (info < 28) {
+            uint256 width = 1 << (info - 24);
+            next = off + 1 + width;
+            if (next > len) revert InvalidCoseCborStructure();
+            return (major, info, (word << 8) >> (256 - 8 * width), next);
+        }
+        if (
+            info == 31 && major != MAJOR_TYPE_UINT
+                && major != MAJOR_TYPE_NEGINT && major != MAJOR_TYPE_TAG
+        ) {
+            return (major, info, 0, off + 1);
+        }
         revert InvalidCoseCborStructure();
     }
-    return value;
 }
 
-/// @notice Skip the value under a protected-header label the contract does
-///    not read, accepting only the value types ADR-0066 D9 allows there: an
-///    integer, a byte string, a text string that is valid UTF-8, the simple
-///    values false, true and null, and a float in the shortest form that
-///    preserves its value. Everything else reverts InvalidCoseCborStructure:
-///    arrays and maps, tags, undefined and every other simple value, a float
-///    with a shorter exact form, invalid UTF-8, and any malformed or
-///    truncated item. The header is signed whole and read by label, so a
-///    value type on which decoders could disagree is excluded rather than
-///    tolerated; a header the contract accepts must be re-verifiable by
-///    every conformant decoder.
-function skipUnreadLabelValue(WitnetBuffer.Buffer memory buf) pure {
-    uint8 initialByte = readInitialByte(buf);
-    uint8 majorType = initialByte >> 5;
-    uint8 additionalInfo = initialByte & 0x1f;
+/// @notice readHead for the heads the header's own structure carries,
+///    its map's and its labels' (ADR-0075 D2): definite and in shortest
+///    form (RFC 8949 section 4.2.1), else InvalidCoseCborStructure.
+function readShortestHead(bytes memory data, uint256 off, uint256 len)
+    pure
+    returns (uint256 major, uint256 arg, uint256 next)
+{
+    unchecked {
+        uint256 info;
+        (major, info, arg, next) = readHead(data, off, len);
+        if (info < 24) return (major, arg, next);
+        if (info == 31) revert InvalidCoseCborStructure();
+        // A one-byte argument holds 24 or more; a wider one, more than the
+        // next narrower width holds.
+        uint256 width = next - off - 1;
+        if (arg < (width == 1 ? 24 : 1 << (4 * width))) {
+            revert InvalidCoseCborStructure();
+        }
+    }
+}
 
-    if (majorType == MAJOR_TYPE_UINT || majorType == MAJOR_TYPE_NEGINT) {
-        // readLength rejects a non-shortest argument.
-        readLength(buf, additionalInfo);
-    } else if (majorType == MAJOR_TYPE_BYTES || majorType == MAJOR_TYPE_STRING)
-    {
-        // A declared length beyond the remaining bytes is rejected here
-        // rather than truncated: a narrowing cast of the length would
-        // leave the cursor inside the string and the next key would be
-        // read from its content.
-        uint64 len = readLength(buf, additionalInfo);
-        if (len > buf.data.length - buf.cursor) {
-            revert InvalidCoseCborStructure();
+// ============ CBOR: stepping over a value (ADR-0075 D1) ============
+
+/// @notice Step over the CBOR item at `off`, a label's value at depth 0,
+///    and return the offset after it. It checks only that the item is
+///    well-formed (RFC 8949 section 3 and Appendix F) and nests at most
+///    MAX_HEADER_VALUE_DEPTH (16) deep: lengths may be indefinite and heads
+///    longer than they need; a float's form, a nested map's keys and the
+///    UTF-8 of text are not looked at. A chunk of an indefinite-length
+///    string must be a definite string of its string's major type, judged
+///    from its first byte before its head is read, and adds no depth.
+///
+///    One iterative pass. Each open array, map or tag is a frame on a
+///    stack of at most 16: the innermost in a local, the others packed
+///    eight to a word, 32 bits each, in the two words of scratch space
+///    (0x00 to 0x3f), so the walk allocates no memory and decodes no
+///    value into it. The number of open frames is the depth of the next
+///    item. A definite frame holds the count of items still to come,
+///    times 4. An indefinite one holds 0 (an array) or 2 (a map), plus 1
+///    while it has read an odd number of items.
+/// @dev Reverts InvalidCoseCborStructure for a malformed or truncated
+///    item and NestingTooDeep past depth 16, in the order the protocol's
+///    reference (scripts/check-vectors.py step_over) finds them: the depth
+///    of an item before its head, a break before the depth of an
+///    indefinite container's next item.
+///
+///    The loop is assembly because it runs once per item of every value
+///    stepped over: as Solidity, with readHead called per item, an item
+///    cost about 750 gas; here an integer or a short string costs about
+///    200, and a typical CWT Claims map (iss, sub, iat) about 2,100. A
+///    pointer passes the end by at most a head before it is checked, and
+///    a string's length is checked before it is added, so no addition
+///    overflows.
+function stepOver(bytes memory data, uint256 off, uint256 len)
+    pure
+    returns (uint256 end)
+{
+    assembly ("memory-safe") {
+        // InvalidCoseCborStructure() and NestingTooDeep(); the KAT-39
+        // vectors test checks each revert against the error's selector.
+        function malformed() {
+            mstore(0, shl(224, 0x2e5a4f93))
+            revert(0, 4)
         }
-        if (
-            majorType == MAJOR_TYPE_STRING
-                && !isValidUtf8(buf.data, buf.cursor, len)
-        ) {
-            revert InvalidCoseCborStructure();
+        function tooDeep() {
+            mstore(0, shl(224, 0x857263fa))
+            revert(0, 4)
         }
-        buf.cursor += len;
-    } else if (majorType == MAJOR_TYPE_SIMPLE) {
-        if (
-            additionalInfo == SIMPLE_FALSE || additionalInfo == SIMPLE_TRUE
-                || additionalInfo == SIMPLE_NULL
-        ) {
-            return;
-        }
-        if (additionalInfo >= 25 && additionalInfo <= 27) {
-            uint256 width = uint256(1) << (additionalInfo - 24);
-            if (width > buf.data.length - buf.cursor) {
-                revert InvalidCoseCborStructure();
+        // The pointer after a string of major type `major` whose head
+        // ends at `q`: a definite one of `arg` bytes, or the chunks and
+        // break of an indefinite one (arg all ones), each chunk a
+        // definite string of the same major type, judged from its first
+        // byte before its head is read.
+        function skipString(q, last, major, arg) -> next {
+            if not(arg) {
+                if gt(arg, sub(last, q)) { malformed() }
+                next := add(q, arg)
+                leave
             }
-            if (additionalInfo == 25) {
-                if (!halfIsShortest(buf.readUint16())) {
-                    revert InvalidCoseCborStructure();
+            for {} 1 {} {
+                if iszero(lt(q, last)) { malformed() }
+                let c := shr(248, mload(q))
+                q := add(q, 1)
+                if eq(c, 0xff) {
+                    next := q
+                    leave
                 }
-            } else if (additionalInfo == 26) {
-                if (singleHasShorterForm(buf.readUint32())) {
-                    revert InvalidCoseCborStructure();
+                let n := and(c, 0x1f)
+                if or(iszero(eq(shr(5, c), major)), gt(n, 27)) {
+                    malformed()
                 }
+                if gt(n, 23) {
+                    let width := shl(sub(n, 24), 1)
+                    n := shr(sub(256, shl(3, width)), mload(q))
+                    q := add(q, width)
+                    if gt(q, last) { malformed() }
+                }
+                if gt(n, sub(last, q)) { malformed() }
+                q := add(q, n)
+            }
+        }
+        // Step over the item at p, ending at or before e. `top` is the
+        // innermost open frame; the words at 0x00 and 0x20 hold the
+        // frames around it, eight to a word, the next one out in the low
+        // 32 bits of the first. The walk starts in a frame of one item,
+        // the value itself, so that frame stays beneath every container
+        // the value opens: the walk ends when it completes with nothing
+        // beneath it, and the stack is 16 deep when it reaches the last
+        // slot of the second word.
+        // The frame an array (isMap 0) or map (isMap 1) opens whose head
+        // ends at `q`, or 0 when it is empty. An indefinite one (arg all
+        // ones) is pushed with its parity flipped: the count step flips
+        // it back before the first break check, as after every item. A
+        // count beyond the bytes left runs out of bytes first, so
+        // capping it there changes no outcome and keeps the frame in 32
+        // bits: a header in memory is far below 2^29 bytes.
+        function containerFrame(q, last, arg, isMap) -> frame {
+            if iszero(not(arg)) {
+                frame := xor(shl(1, isMap), 1)
+                leave
+            }
+            let items := shl(isMap, arg)
+            let most := add(sub(last, q), 1)
+            if lt(most, items) { items := most }
+            frame := shl(2, items)
+        }
+        function walk(p, e) -> q {
+            let top := 4
+            mstore(0, 0)
+            mstore(0x20, 0)
+            for {} 1 {} {
+                // The head byte at p is read before p is checked against
+                // e: a head past the end leaves p past e, which reverts
+                // before anything else is read.
+                let c := shr(248, mload(p))
+                // With bit 5 clear, major types 0 and 1 read as 0 and 2
+                // and 3 as 2: an integer is its head (a shift past 255
+                // is 0, so the width of a one-byte head is 0), and a
+                // string shorter than 24 bytes its head and bytes.
+                let k := and(c, 0xdf)
+                switch lt(k, 0x1c)
+                case 1 { p := add(add(p, 1), shl(sub(k, 0x18), 1)) }
+                default {
+                    switch lt(sub(k, 0x40), 0x18)
+                    case 1 { p := add(add(p, 1), and(c, 0x1f)) }
+                    default {
+                        p := add(p, 1)
+                        if gt(p, e) { malformed() }
+                        // Any other head, as readHead reads it. An
+                        // indefinite length or a break leaves arg all
+                        // ones.
+                        let major := shr(5, c)
+                        let arg := and(c, 0x1f)
+                        if gt(arg, 23) {
+                            switch lt(arg, 28)
+                            case 1 {
+                                let width := shl(sub(arg, 24), 1)
+                                arg := shr(sub(256, shl(3, width)), mload(p))
+                                p := add(p, width)
+                                if gt(p, e) { malformed() }
+                            }
+                            default {
+                                // 28 to 30 are reserved; 31 is no length
+                                // on an integer, a negative integer or a
+                                // tag.
+                                if or(
+                                    lt(arg, 31),
+                                    or(lt(major, 2), eq(major, 6))
+                                ) {
+                                    malformed()
+                                }
+                                arg := not(0)
+                            }
+                        }
+                        let frame := 0
+                        switch major
+                        case 2 { p := skipString(p, e, 2, arg) }
+                        case 3 { p := skipString(p, e, 3, arg) }
+                        case 4 { frame := containerFrame(p, e, arg, 0) }
+                        case 5 { frame := containerFrame(p, e, arg, 1) }
+                        case 6 { frame := 4 }
+                        default {
+                            // Major type 7 (an integer here has a
+                            // reserved head and has reverted). A break
+                            // here closes nothing: one that closes an
+                            // open indefinite item is consumed below. A
+                            // two-byte simple value is 32 or more.
+                            if or(
+                                eq(arg, not(0)),
+                                and(eq(c, 0xf8), lt(arg, 32))
+                            ) {
+                                malformed()
+                            }
+                        }
+                        if frame {
+                            if shr(224, mload(0x20)) {
+                                // 16 deep: its first item would be at
+                                // depth 17. Only an empty indefinite one
+                                // closes first.
+                                if gt(frame, 3) { tooDeep() }
+                                if iszero(lt(p, e)) { malformed() }
+                                if iszero(eq(shr(248, mload(p)), 0xff)) {
+                                    tooDeep()
+                                }
+                                p := add(p, 1)
+                                frame := 0
+                            }
+                        }
+                        if frame {
+                            let s0 := mload(0)
+                            mstore(
+                                0x20,
+                                or(shl(32, mload(0x20)), shr(224, s0))
+                            )
+                            mstore(0, or(shl(32, s0), top))
+                            top := frame
+                            // A definite container reads its first item.
+                            if gt(frame, 3) { continue }
+                        }
+                    }
+                }
+                if gt(p, e) { malformed() }
+                // An item is done: count it in its frame, and close each
+                // frame it completes, until one wants another item. The
+                // commonest case first: a definite frame with more to come.
+                if gt(top, 7) {
+                    top := sub(top, 4)
+                    continue
+                }
+                for {} 1 {} {
+                    if gt(top, 7) {
+                        top := sub(top, 4)
+                        break
+                    }
+                    if lt(top, 4) {
+                        // Indefinite: flip the parity, then a break
+                        // closes it and anything else is its next item.
+                        top := xor(top, 1)
+                        if iszero(lt(p, e)) { malformed() }
+                        if iszero(eq(shr(248, mload(p)), 0xff)) {
+                            break
+                        }
+                        // A map whose break follows a key with no value.
+                        if eq(top, 3) { malformed() }
+                        p := add(p, 1)
+                    }
+                    // The frame is complete. With nothing beneath it, it
+                    // was the value's own: the value is stepped over.
+                    let s0 := mload(0)
+                    let s1 := mload(0x20)
+                    if iszero(or(s0, s1)) {
+                        q := p
+                        leave
+                    }
+                    top := and(s0, 0xffffffff)
+                    mstore(0, or(shr(32, s0), shl(224, s1)))
+                    mstore(0x20, shr(32, s1))
+                }
+            }
+        }
+        let base := add(data, 0x20)
+        end := sub(walk(add(base, off), add(base, len)), base)
+    }
+}
+
+/// @notice The offset after a definite string of `n` bytes starting at
+///    `off`, or InvalidCoseCborStructure when it runs past `len`.
+function skipString(uint256 off, uint256 n, uint256 len)
+    pure
+    returns (uint256)
+{
+    unchecked {
+        if (n > len - off) revert InvalidCoseCborStructure();
+        return off + n;
+    }
+}
+
+// ============ CBOR: the protected header map (ADR-0075 D2) ============
+
+/// @notice Walk a protected header once and find where the values of the
+///    labels the contract reads start: alg (1), crit (2), vds (395) and
+///    `label`. Every value is stepped over (stepOver), a read one
+///    included, so a read value is well-formed before it is read.
+///
+///    h'' is the empty map (RFC 9052 section 3). Otherwise the header's
+///    first byte must be a map (InvalidCoseCborStructure, before its head
+///    is read), its head definite and in shortest form, and the map must
+///    fill the header. A label's major type is judged from its first byte:
+///    neither an integer nor a text string reverts UnexpectedMajorType. An
+///    integer label beyond int64 reverts IntegerOutOfRange. A text label
+///    is held as its bytes, never checked as UTF-8, and matches no label
+///    read here. Labels must strictly increase in bytewise order
+///    (HeaderLabelOrder, DuplicateHeaderLabel).
+/// @return algAt Offset of alg's value, 0 when it is absent (a value
+///    starts at offset 2 or later).
+/// @return critAt Offset of crit's value, 0 when absent.
+/// @return vdsAt Offset of vds's value, 0 when absent.
+/// @return labelAt Offset of `label`'s value, 0 when absent.
+function walkProtectedHeader(bytes memory header, int64 label)
+    pure
+    returns (uint256 algAt, uint256 critAt, uint256 vdsAt, uint256 labelAt)
+{
+    uint256 found = findLabels(header, label);
+    return (
+        found & type(uint64).max,
+        (found >> 64) & type(uint64).max,
+        (found >> 128) & type(uint64).max,
+        found >> 192
+    );
+}
+
+/// @notice walkProtectedHeader's walk, its four offsets packed 64 bits
+///    each, alg's lowest, so the loop keeps few values live.
+function findLabels(bytes memory header, int64 label)
+    pure
+    returns (uint256 found)
+{
+    unchecked {
+        uint256 len = header.length;
+        if (len == 0) return 0;
+        if (byteAt(header, 0) >> 5 != MAJOR_TYPE_MAP) {
+            revert InvalidCoseCborStructure();
+        }
+        (, uint256 count, uint256 off) = readShortestHead(header, 0, len);
+        uint256 prevAt;
+        for (uint256 i = 0; i < count; ++i) {
+            uint256 at = off;
+            if (off >= len) revert InvalidCoseCborStructure();
+            uint256 first = byteAt(header, off);
+            if (first < 0x38 && first & 0x1f < 24) {
+                // A one-byte integer label, the commonest.
+                off += 1;
+                int256 key =
+                    first < 0x20 ? int256(first) : -1 - int256(first - 0x20);
+                if (key == LABEL_ALG) found |= off;
+                else if (key == LABEL_CRIT) found |= off << 64;
+                else if (key == label) found |= off << 192;
             } else {
-                if (doubleHasShorterForm(buf.readUint64())) {
-                    revert InvalidCoseCborStructure();
+                bool isText;
+                int256 key;
+                (isText, key, off) = readLabel(header, off, len);
+                if (!isText) {
+                    if (key == LABEL_VDS) found |= off << 128;
+                    else if (key == label) found |= off << 192;
                 }
             }
-            return;
+            // Labels that differ in their first byte are ordered by it.
+            if (i != 0) {
+                uint256 prevFirst = byteAt(header, prevAt);
+                if (first < prevFirst) revert HeaderLabelOrder(at);
+                if (first == prevFirst) {
+                    checkLabelOrder(header, prevAt, at, off);
+                }
+            }
+            prevAt = at;
+            // A one-byte integer, the commonest value, is stepped over
+            // here.
+            uint256 v = off < len ? byteAt(header, off) : 0xff;
+            if (v < 0x38 && v & 0x1f < 24) off += 1;
+            else off = stepOver(header, off, len);
         }
-        // undefined (23), the other simple values 0-19, two-byte simple
-        // values (24), reserved 28-30 and the break code 31.
-        revert InvalidCoseCborStructure();
-    } else {
-        // Arrays, maps and tags carry no meaning under an unread label.
-        revert InvalidCoseCborStructure();
+        if (off != len) revert InvalidCoseCborStructure();
     }
 }
 
-/// @dev Simple values of major type 7 (RFC 8949 section 3.3).
-uint8 constant SIMPLE_FALSE = 20;
-uint8 constant SIMPLE_TRUE = 21;
-uint8 constant SIMPLE_NULL = 22;
-
-/// @notice A half float is in shortest form by construction; the one
-///    exception is NaN, which deterministic encoders emit as 0x7e00 only.
-function halfIsShortest(uint16 h) pure returns (bool) {
-    if ((h & 0x7c00) == 0x7c00 && (h & 0x03ff) != 0) return h == 0x7e00;
-    return true;
-}
-
-/// @notice True when a single-precision float has an exact half-precision
-///    form, so a deterministic encoder would not have used four bytes.
-///    NaN and the infinities always have one (0x7e00, 0x7c00, 0xfc00).
-function singleHasShorterForm(uint32 f) pure returns (bool) {
-    uint32 exp = (f >> 23) & 0xff;
-    uint32 mant = f & 0x7fffff;
-    if (exp == 0xff) return true;
-    if (exp == 0) return mant == 0;
-    int32 e = int32(exp) - 127;
-    // A normal half holds exponents -14..15 with a 10-bit mantissa.
-    if (e >= -14 && e <= 15) return (mant & 0x1fff) == 0;
-    // A subnormal half holds multiples of 2^-24; the mantissa must be
-    // zero below that bit.
-    if (e >= -24 && e < -14) {
-        uint32 k = 13 + uint32(-14 - e);
-        return (mant & ((uint32(1) << k) - 1)) == 0;
-    }
-    return false;
-}
-
-/// @notice True when a double-precision float has an exact single- or
-///    half-precision form, so a deterministic encoder would not have used
-///    eight bytes.
-function doubleHasShorterForm(uint64 d) pure returns (bool) {
-    uint64 exp = (d >> 52) & 0x7ff;
-    uint64 mant = d & 0xfffffffffffff;
-    if (exp == 0x7ff) return true;
-    if (exp == 0) return mant == 0;
-    int64 e = int64(exp) - 1023;
-    // A normal single holds exponents -126..127 with a 23-bit mantissa.
-    if (e >= -126 && e <= 127) return (mant & 0x1fffffff) == 0;
-    // A subnormal single holds multiples of 2^-149.
-    if (e >= -149 && e < -126) {
-        uint64 k = 29 + uint64(-126 - e);
-        return (mant & ((uint64(1) << k) - 1)) == 0;
-    }
-    return false;
-}
-
-/// @notice True when `data[start .. start + len)` is well-formed UTF-8: no
-///    overlong forms, no surrogates, nothing above U+10FFFF, no truncated
-///    sequence.
-function isValidUtf8(bytes memory data, uint256 start, uint256 len)
+/// @notice Read the label at `off` (ADR-0075 D2). Its major type is
+///    judged from its first byte, before its head is read: neither an
+///    integer nor a text string reverts UnexpectedMajorType. Its head is
+///    definite and in shortest form. An integer beyond int64 reverts
+///    IntegerOutOfRange. A text label is held as its bytes, never checked
+///    as UTF-8.
+/// @return isText Whether the label is a text string.
+/// @return key The integer label; 0 for a text label.
+/// @return next The offset after the label.
+function readLabel(bytes memory header, uint256 off, uint256 len)
     pure
-    returns (bool)
+    returns (bool isText, int256 key, uint256 next)
 {
-    uint256 i = start;
-    uint256 end = start + len;
-    while (i < end) {
-        uint8 b = uint8(data[i]);
-        if (b < 0x80) {
-            i++;
-            continue;
+    unchecked {
+        if (off >= len) revert InvalidCoseCborStructure();
+        uint256 first = byteAt(header, off);
+        uint256 major = first >> 5;
+        if (
+            major != MAJOR_TYPE_UINT && major != MAJOR_TYPE_NEGINT
+                && major != MAJOR_TYPE_STRING
+        ) {
+            // forge-lint: disable-next-line(unsafe-typecast)
+            revert UnexpectedMajorType(uint8(major), MAJOR_TYPE_UINT);
         }
-        uint256 n;
-        uint32 cp;
-        uint32 min;
-        if (b >= 0xc2 && b <= 0xdf) {
-            n = 1;
-            cp = b & 0x1f;
-            min = 0x80;
-        } else if (b >= 0xe0 && b <= 0xef) {
-            n = 2;
-            cp = b & 0x0f;
-            min = 0x800;
-        } else if (b >= 0xf0 && b <= 0xf4) {
-            n = 3;
-            cp = b & 0x07;
-            min = 0x10000;
-        } else {
-            return false;
+        uint256 arg = first & 0x1f;
+        if (arg < 24) next = off + 1;
+        else (, arg, next) = readShortestHead(header, off, len);
+        if (major == MAJOR_TYPE_STRING) {
+            return (true, 0, skipString(next, arg, len));
         }
-        if (i + n >= end) return false;
-        for (uint256 j = 1; j <= n; j++) {
-            uint8 c = uint8(data[i + j]);
-            if ((c & 0xc0) != 0x80) return false;
-            cp = (cp << 6) | (c & 0x3f);
+        if (arg > uint64(type(int64).max)) {
+            // forge-lint: disable-next-line(unsafe-typecast)
+            revert IntegerOutOfRange(uint64(arg));
         }
-        if (cp < min || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
-            return false;
-        }
-        i += n + 1;
+        // forge-lint: disable-next-line(unsafe-typecast)
+        key = major == MAJOR_TYPE_UINT ? int256(arg) : -1 - int256(arg);
     }
-    return true;
 }
 
-/// @notice Compare two encoded keys of a map held in `data`, in the
-///    RFC 8949 section 4.2.1 order: the shorter encoding sorts first, equal
-///    lengths compare bytewise. Returns -1, 0 or 1 as the first key sorts
-///    before, equal to, or after the second.
-function compareEncodedKeys(
+/// @notice Revert unless the label at [at, end) sorts strictly after the
+///    one at [prevAt, at), comparing their encoded bytes.
+/// @dev The two labels are adjacent, so the previous one ends at `at`.
+///    Each is a whole CBOR item, and no whole item is a proper prefix of
+///    another, so two labels equal over the shorter length are the same.
+function checkLabelOrder(
     bytes memory data,
-    uint256 aStart,
-    uint256 aLen,
-    uint256 bStart,
-    uint256 bLen
-) pure returns (int8) {
-    if (aLen != bLen) return aLen < bLen ? int8(-1) : int8(1);
-    for (uint256 i = 0; i < aLen; i++) {
-        bytes1 x = data[aStart + i];
-        bytes1 y = data[bStart + i];
-        if (x != y) return x < y ? int8(-1) : int8(1);
-    }
-    return 0;
-}
-
-/// @notice Read a CBOR integer as int64. Values of either sign whose
-///    magnitude exceeds int64 revert IntegerOutOfRange rather than wrapping:
-///    a 64-bit unsigned key would otherwise read as a negative label that
-///    other decoders do not see.
-function readInteger(WitnetBuffer.Buffer memory buf) pure returns (int64) {
-    uint8 initialByte = readInitialByte(buf);
-    uint8 majorType = initialByte >> 5;
-    uint8 additionalInfo = initialByte & 0x1f;
-
-    uint64 value = readLength(buf, additionalInfo);
-    if (value > uint64(type(int64).max)) revert IntegerOutOfRange(value);
-
-    if (majorType == MAJOR_TYPE_UINT) {
-        // forge-lint: disable-next-line(unsafe-typecast)
-        return int64(value);
-    } else if (majorType == MAJOR_TYPE_NEGINT) {
-        // forge-lint: disable-next-line(unsafe-typecast)
-        return -1 - int64(value);
-    } else {
-        revert UnexpectedMajorType(majorType, MAJOR_TYPE_UINT);
+    uint256 prevAt,
+    uint256 at,
+    uint256 end
+) pure {
+    unchecked {
+        uint256 n = at - prevAt;
+        if (end - at < n) n = end - at;
+        for (uint256 i = 0; i < n; i += 32) {
+            uint256 a;
+            uint256 b;
+            assembly ("memory-safe") {
+                let base := add(data, 0x20)
+                a := mload(add(base, add(prevAt, i)))
+                b := mload(add(base, add(at, i)))
+            }
+            if (n - i < 32) {
+                uint256 shift = (32 - (n - i)) * 8;
+                a >>= shift;
+                b >>= shift;
+            }
+            if (a != b) {
+                if (b < a) revert HeaderLabelOrder(at);
+                return;
+            }
+        }
+        revert DuplicateHeaderLabel(at);
     }
 }
 
-function readBytes(WitnetBuffer.Buffer memory buf)
+// ============ COSE: the values the contract reads (ADR-0075 D3) ============
+
+/// @notice The integer under alg, read by value: ClaimNotFound(1) when
+///    absent, UnexpectedMajorType when not an integer (-7.0 as a float is
+///    not ES256), IntegerOutOfRange beyond int64.
+function readAlgorithm(bytes memory header, uint256 algAt)
     pure
-    returns (bytes memory)
+    returns (int64)
 {
-    uint8 initialByte = readInitialByte(buf);
-    uint8 majorType = initialByte >> 5;
-    if (majorType != MAJOR_TYPE_BYTES) revert InvalidCoseCborStructure();
-    uint64 len = readLength(buf, initialByte & 0x1f);
-    if (len > buf.data.length - buf.cursor) revert InvalidCoseCborStructure();
-    // forge-lint: disable-next-line(unsafe-typecast)
-    return buf.read(uint32(len));
+    unchecked {
+        if (algAt == 0) revert ClaimNotFound(LABEL_ALG);
+        (uint256 major,, uint256 arg,) = readHead(header, algAt, header.length);
+        if (major != MAJOR_TYPE_UINT && major != MAJOR_TYPE_NEGINT) {
+            // forge-lint: disable-next-line(unsafe-typecast)
+            revert UnexpectedMajorType(uint8(major), MAJOR_TYPE_UINT);
+        }
+        if (arg > uint64(type(int64).max)) {
+            // forge-lint: disable-next-line(unsafe-typecast)
+            revert IntegerOutOfRange(uint64(arg));
+        }
+        // forge-lint: disable-next-line(unsafe-typecast)
+        int64 magnitude = int64(int256(arg));
+        return major == MAJOR_TYPE_UINT ? magnitude : -1 - magnitude;
+    }
 }
 
+/// @notice crit, read by value (RFC 9052 section 3.1, ADR-0072 D6.4,
+///    ADR-0075 D3): a non-empty array, of definite or indefinite length,
+///    whose every item is an integer label present in the header and
+///    implemented by this verifier. Anything else reverts UnsupportedCrit:
+///    an empty array or something other than an array, a text string (it
+///    names a label no Forestrie verifier implements), and a label absent
+///    from the header or not implemented. The protocol's crit_invalid and
+///    crit_unsupported are both UnsupportedCrit.
+/// @dev crit was stepped over first, so every read below is in bounds.
+/// @param hasAlg Whether alg is present; it is always implemented.
+/// @param hasVds Whether vds is present and implemented.
+/// @param label A further implemented label.
+/// @param hasLabel Whether `label` is present.
+function checkCrit(
+    bytes memory header,
+    uint256 critAt,
+    bool hasAlg,
+    bool hasVds,
+    int64 label,
+    bool hasLabel
+) pure {
+    unchecked {
+        uint256 len = header.length;
+        (uint256 major, uint256 info, uint256 count, uint256 off) =
+            readHead(header, critAt, len);
+        if (major != MAJOR_TYPE_ARRAY) revert UnsupportedCrit();
+        bool indefinite = info == 31;
+        uint256 seen;
+        while (indefinite ? byteAt(header, off) != 0xff : seen < count) {
+            uint256 arg;
+            (major,, arg, off) = readHead(header, off, len);
+            if (major != MAJOR_TYPE_UINT && major != MAJOR_TYPE_NEGINT) {
+                revert UnsupportedCrit();
+            }
+            // forge-lint: disable-next-line(unsafe-typecast)
+            int256 key =
+                major == MAJOR_TYPE_UINT ? int256(arg) : -1 - int256(arg);
+            if (!((key == LABEL_ALG && hasAlg) || (key == LABEL_VDS && hasVds)
+                        || (key == label && hasLabel))) {
+                revert UnsupportedCrit();
+            }
+            ++seen;
+        }
+        if (seen == 0) revert UnsupportedCrit();
+    }
+}
+
+/// @notice The COSE alg (label 1) of a protected header that is not a
+///    receipt's, such as a delegation certificate's. The header is read
+///    as walkProtectedHeader says; vds is not required, and crit may list
+///    only alg.
+function extractAlgorithm(bytes memory protectedHeader)
+    pure
+    returns (int64 alg)
+{
+    (uint256 algAt, uint256 critAt,,) =
+        walkProtectedHeader(protectedHeader, LABEL_ALG);
+    if (critAt != 0) {
+        checkCrit(protectedHeader, critAt, algAt != 0, false, 0, false);
+    }
+    return readAlgorithm(protectedHeader, algAt);
+}
+
+/// @notice The COSE alg (label 1) and the unsigned integer under `label`
+///    from one walk of a receipt's protected header (ADR-0066: `label` is
+///    tree-size-2). In the reference's order: the header is walked, vds
+///    must be 3 (UnsupportedVds), crit may list alg, vds and `label`
+///    (UnsupportedCrit), then alg is read (ClaimNotFound(1) when absent)
+///    and the value under `label`, whatever the width of its head; a
+///    value that is not an unsigned integer reverts UnexpectedMajorType.
+///    A missing `label` is reported through `found` and the caller
+///    decides.
+/// @return found Whether `label` is present.
+/// @return alg The algorithm under label 1.
+/// @return value The unsigned integer under `label`, 0 when not found.
+function extractAlgorithmAndUintLabel(
+    bytes memory protectedHeader,
+    int64 label
+) pure returns (bool found, int64 alg, uint64 value) {
+    uint256 len = protectedHeader.length;
+    (uint256 algAt, uint256 critAt, uint256 vdsAt, uint256 labelAt) =
+        walkProtectedHeader(protectedHeader, label);
+    if (vdsAt == 0) revert UnsupportedVds();
+    (uint256 major,, uint256 arg,) = readHead(protectedHeader, vdsAt, len);
+    if (major != MAJOR_TYPE_UINT || arg != VDS_MMR_SHA256) {
+        revert UnsupportedVds();
+    }
+    if (critAt != 0) {
+        checkCrit(
+            protectedHeader, critAt, algAt != 0, true, label, labelAt != 0
+        );
+    }
+    alg = readAlgorithm(protectedHeader, algAt);
+    if (labelAt != 0) {
+        found = true;
+        (major,, arg,) = readHead(protectedHeader, labelAt, len);
+        if (major != MAJOR_TYPE_UINT) {
+            // forge-lint: disable-next-line(unsafe-typecast)
+            revert UnexpectedMajorType(uint8(major), MAJOR_TYPE_UINT);
+        }
+        // An unsigned integer's argument is at most 8 bytes.
+        // forge-lint: disable-next-line(unsafe-typecast)
+        value = uint64(arg);
+    }
+}
+
+/// @notice The CBOR byte string holding `data`, for Sig_structure.
 function encodeBstr(bytes memory data) pure returns (bytes memory) {
     uint256 len = data.length;
     if (len < 24) {
@@ -337,143 +707,6 @@ function encodeBstr(bytes memory data) pure returns (bytes memory) {
     } else {
         // forge-lint: disable-next-line(unsafe-typecast)
         return abi.encodePacked(hex"5a", bytes4(uint32(len)), data);
-    }
-}
-
-function readUint(WitnetBuffer.Buffer memory buf) pure returns (uint64) {
-    uint8 initialByte = readInitialByte(buf);
-    uint8 majorType = initialByte >> 5;
-    if (majorType != MAJOR_TYPE_UINT) {
-        revert UnexpectedMajorType(majorType, MAJOR_TYPE_UINT);
-    }
-    return readLength(buf, initialByte & 0x1f);
-}
-
-// ============ CBOR: protected header labels ============
-
-/// @notice Walk a protected header map once and record where the values
-///    under `labelA` and `labelB` start. The whole map is walked and its
-///    keys must be in canonical order (RFC 8949 section 4.2.1), so a key
-///    that appears twice reverts DuplicateHeaderLabel, a key out of place
-///    reverts HeaderLabelOrder, and any item the walk cannot skip reverts
-///    (see skipUnreadLabelValue). A map declaring more pairs than its bytes could
-///    hold reverts InvalidCoseCborStructure before any key is read, and
-///    so does a header with bytes after the map's last pair: the whole
-///    header is signed, so every byte of it must be part of the map the
-///    verifiers read. The order check is what makes the contract accept
-///    exactly the headers the sealer's deterministic encoder produces
-///    and the Go decoder's canonical check admits.
-///    Reverts UnexpectedMajorType if the header is not a map.
-/// @return foundA Whether `labelA` is present.
-/// @return cursorA Offset of the value under `labelA` when found.
-/// @return foundB Whether `labelB` is present.
-/// @return cursorB Offset of the value under `labelB` when found.
-function seekLabels(bytes memory protectedHeader, int64 labelA, int64 labelB)
-    pure
-    returns (bool foundA, uint256 cursorA, bool foundB, uint256 cursorB)
-{
-    WitnetBuffer.Buffer memory buf = WitnetBuffer.Buffer(protectedHeader, 0);
-
-    uint8 initialByte = readInitialByte(buf);
-    uint8 majorType = initialByte >> 5;
-    if (majorType != MAJOR_TYPE_MAP) {
-        revert UnexpectedMajorType(majorType, MAJOR_TYPE_MAP);
-    }
-
-    uint64 mapLen = readLength(buf, initialByte & 0x1f);
-    // Every key and every value occupies at least one byte.
-    if (uint256(mapLen) * 2 > protectedHeader.length) {
-        revert InvalidCoseCborStructure();
-    }
-
-    uint256 prevKeyStart;
-    uint256 prevKeyLen;
-    for (uint64 i = 0; i < mapLen; i++) {
-        uint256 keyStart = buf.cursor;
-        int64 key = readInteger(buf);
-        uint256 keyLen = buf.cursor - keyStart;
-        if (i > 0) {
-            int8 order = compareEncodedKeys(
-                protectedHeader, prevKeyStart, prevKeyLen, keyStart, keyLen
-            );
-            if (order == 0) revert DuplicateHeaderLabel(key);
-            if (order > 0) revert HeaderLabelOrder(key);
-        }
-        prevKeyStart = keyStart;
-        prevKeyLen = keyLen;
-        if (key == labelA) {
-            foundA = true;
-            cursorA = buf.cursor;
-        }
-        if (key == labelB) {
-            foundB = true;
-            cursorB = buf.cursor;
-        }
-        skipUnreadLabelValue(buf);
-    }
-    if (buf.cursor != protectedHeader.length) {
-        revert InvalidCoseCborStructure();
-    }
-}
-
-/// @notice seekLabels for one label: position a buffer at the value
-///    stored under `label`, with the same strictness.
-/// @return found Whether `label` is present.
-/// @return buf Positioned at the value under `label` when found.
-function seekLabel(bytes memory protectedHeader, int64 label)
-    pure
-    returns (bool found, WitnetBuffer.Buffer memory buf)
-{
-    uint256 cursor;
-    (found, cursor,,) = seekLabels(protectedHeader, label, label);
-    buf = WitnetBuffer.Buffer(protectedHeader, cursor);
-}
-
-/// @notice The COSE alg (label 1) of a protected header.
-function extractAlgorithm(bytes memory protectedHeader)
-    pure
-    returns (int64 alg)
-{
-    (bool found, WitnetBuffer.Buffer memory buf) =
-        seekLabel(protectedHeader, 1);
-    if (!found) revert ClaimNotFound(1);
-    return readInteger(buf);
-}
-
-/// @notice The unsigned integer stored under `label` in a protected
-///    header, and whether the label is present. The value must be CBOR
-///    major type 0: a size is not an int64, and a negative or non-integer
-///    value under a size label reverts UnexpectedMajorType rather than
-///    being reinterpreted.
-function extractUintLabel(bytes memory protectedHeader, int64 label)
-    pure
-    returns (bool found, uint64 value)
-{
-    WitnetBuffer.Buffer memory buf;
-    (found, buf) = seekLabel(protectedHeader, label);
-    if (found) value = readUint(buf);
-}
-
-/// @notice The COSE alg (label 1) and the unsigned integer under `label`
-///    from one walk of the protected header. Same results and reverts as
-///    extractAlgorithm followed by extractUintLabel, at the cost of one
-///    walk rather than two: the checkpoint receipt is parsed for both on
-///    every publish. A missing alg reverts ClaimNotFound(1); a missing
-///    `label` is reported through `found` and the caller decides.
-/// @return found Whether `label` is present.
-/// @return alg The algorithm under label 1.
-/// @return value The unsigned integer under `label`, 0 when not found.
-function extractAlgorithmAndUintLabel(
-    bytes memory protectedHeader,
-    int64 label
-) pure returns (bool found, int64 alg, uint64 value) {
-    (bool algFound, uint256 algCursor, bool valueFound, uint256 valueCursor) =
-        seekLabels(protectedHeader, 1, label);
-    if (!algFound) revert ClaimNotFound(1);
-    alg = readInteger(WitnetBuffer.Buffer(protectedHeader, algCursor));
-    found = valueFound;
-    if (found) {
-        value = readUint(WitnetBuffer.Buffer(protectedHeader, valueCursor));
     }
 }
 

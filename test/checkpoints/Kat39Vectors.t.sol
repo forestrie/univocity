@@ -7,7 +7,15 @@ import {
     extractAlgorithmAndUintLabel,
     buildSigStructure,
     verifyES256Raw,
-    verifyKS256Raw
+    verifyKS256Raw,
+    DuplicateHeaderLabel,
+    HeaderLabelOrder,
+    IntegerOutOfRange,
+    InvalidCoseCborStructure,
+    NestingTooDeep,
+    UnexpectedMajorType,
+    UnsupportedCrit,
+    UnsupportedVds
 } from "@univocity/cosecbor/cosecbor.sol";
 import {
     consistentRootsForSizes
@@ -114,14 +122,52 @@ contract Kat39VectorsTest is Test {
     }
 
     // -------------------------------------------------------------------
-    // 1. protected_headers (52 rows)
+    // 1. protected_headers (161 rows)
     // -------------------------------------------------------------------
 
+    /// @notice The revert each reject reason maps to (protocol ADR-0072
+    ///    D6 and D7 as ADR-0075 amends them). The contract's taxonomy is
+    ///    coarser than the reasons: every failure of the CBOR itself is
+    ///    InvalidCoseCborStructure, and crit and vds each have one error.
+    ///    bytes4(0) is a reason this mapping does not know.
+    function _headerSelector(string memory reason)
+        internal
+        pure
+        returns (bytes4)
+    {
+        if (
+            _eq(reason, "malformed") || _eq(reason, "truncated")
+                || _eq(reason, "shortest_form")
+                || _eq(reason, "indefinite_length")
+                || _eq(reason, "trailing_bytes")
+        ) {
+            return InvalidCoseCborStructure.selector;
+        }
+        if (_eq(reason, "nesting_too_deep")) return NestingTooDeep.selector;
+        if (_eq(reason, "label_type") || _eq(reason, "size_not_uint")) {
+            return UnexpectedMajorType.selector;
+        }
+        if (_eq(reason, "key_order")) return HeaderLabelOrder.selector;
+        if (_eq(reason, "duplicate_key")) {
+            return DuplicateHeaderLabel.selector;
+        }
+        if (_eq(reason, "key_beyond_int64")) {
+            return IntegerOutOfRange.selector;
+        }
+        if (_eq(reason, "vds_unsupported") || _eq(reason, "vds_mismatch")) {
+            return UnsupportedVds.selector;
+        }
+        if (_eq(reason, "crit_invalid") || _eq(reason, "crit_unsupported")) {
+            return UnsupportedCrit.selector;
+        }
+        return bytes4(0);
+    }
+
     /// @notice For every row: parse via the same walk publishCheckpoint
-    ///    uses (extractAlgorithmAndUintLabel) and check the outcome class
-    ///    the vector expects (accept/absent/reject) — not a specific
-    ///    selector per reject row, since cosecbor.sol's error taxonomy is
-    ///    coarser than the vector's `reason` enum (see report).
+    ///    uses (extractAlgorithmAndUintLabel), which holds the trusted vds
+    ///    3, and check the row's verdict: an accepted row's tree-size-2,
+    ///    an absent row's missing label, and a rejected row's revert
+    ///    selector (_headerSelector).
     function test_protectedHeaders() public {
         Kat39Vectors.ProtectedHeaderVector[] memory rows =
             Kat39Vectors.protectedHeaders();
@@ -152,8 +198,8 @@ contract Kat39VectorsTest is Test {
             } else if (_eq(r.result, "absent")) {
                 matched = !reverted && !found;
             } else {
-                // reject
-                matched = reverted;
+                bytes4 want = _headerSelector(r.reason);
+                matched = reverted && want != bytes4(0) && selector == want;
             }
 
             if (matched) {
@@ -185,6 +231,31 @@ contract Kat39VectorsTest is Test {
         uint256 gasUsed = gasBefore - gasleft();
         console2.log(
             "gas: canonical/size-8 header parse (harness call):", gasUsed
+        );
+    }
+
+    /// @notice Gas for one header parse of the canonical row with a
+    ///    typical CWT Claims map stepped over (label 15: {1: iss, 2: sub,
+    ///    6: iat}), the case ADR-0075's sketch measured. Less the canonical
+    ///    figure, it is the cost of stepping over the claims.
+    function test_gas_headerParse_cwtClaims() public {
+        bytes memory header = abi.encodePacked(
+            hex"a401260f",
+            hex"a3",
+            hex"0176",
+            "https://issuer.example",
+            hex"026c",
+            "subject-0001",
+            hex"061a6553f100",
+            hex"19018b033a0001018c08"
+        );
+        uint256 gasBefore = gasleft();
+        (bool found,, uint64 size) = headerHarness.parse(header);
+        uint256 gasUsed = gasBefore - gasleft();
+        assertTrue(found);
+        assertEq(size, 8);
+        console2.log(
+            "gas: CWT Claims/size-8 header parse (harness call):", gasUsed
         );
     }
 
@@ -419,7 +490,7 @@ contract Kat39VectorsTest is Test {
     }
 
     // -------------------------------------------------------------------
-    // 5. receipt_negatives (5 rows)
+    // 5. receipt_negatives (8 rows)
     // -------------------------------------------------------------------
 
     /// @notice Two rows (signed-size-10-declared-8,
@@ -427,8 +498,10 @@ contract Kat39VectorsTest is Test {
     ///    the header's signed tree-size-2 must differ from the consistency
     ///    proof's own declared tree-size-2 (decoded by the generator from
     ///    consistency_proof_hex; univocity has no standalone proof-only
-    ///    decoder to call here, see report). One row
-    ///    (signed-size-absent) is the header-parse layer. Two rows
+    ///    decoder to call here, see report). Four rows are the
+    ///    header-parse layer: signed-size-absent, and three whose vds is 2
+    ///    or absent (UnsupportedVds: the contract holds the trusted vds 3,
+    ///    so vds_mismatch and vds_unsupported are one error). Two rows
     ///    (payload-is-hashed-accumulator, es256-high-s) are raw-signature
     ///    failures under the genuine header/payload pairing.
     function test_receiptNegatives() public {
@@ -439,20 +512,29 @@ contract Kat39VectorsTest is Test {
         for (uint256 i = 0; i < rows.length; i++) {
             Kat39Vectors.ReceiptNegativeVector memory r = rows[i];
             bool found;
+            bool reverted;
+            bytes4 selector;
             uint64 signedSize2;
             try headerHarness.parse(r.protectedHeader) returns (
                 bool f, int64, uint64 v
             ) {
                 found = f;
                 signedSize2 = v;
-            } catch {
-                // Not expected for any receipt_negatives row: alg (label 1)
-                // is always present. Treated as a mismatch below.
+            } catch (bytes memory lowLevelData) {
+                reverted = true;
+                if (lowLevelData.length >= 4) {
+                    selector = bytes4(lowLevelData);
+                }
             }
 
             bool matched;
             string memory note;
-            if (!found) {
+            if (reverted) {
+                matched = selector == UnsupportedVds.selector
+                    && (_eq(r.reason, "vds_mismatch")
+                        || _eq(r.reason, "vds_unsupported"));
+                note = "header-parse layer: vds";
+            } else if (!found) {
                 matched = _eq(r.reason, "signed_size_missing");
                 note = "header-parse layer: label absent";
             } else if (signedSize2 != r.proofTreeSize2) {

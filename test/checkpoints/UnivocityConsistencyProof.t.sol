@@ -42,7 +42,9 @@ import {
     ALG_KS256,
     LABEL_TREE_SIZE_2,
     MAJOR_TYPE_UINT,
-    MAJOR_TYPE_NEGINT
+    MAJOR_TYPE_NEGINT,
+    MAJOR_TYPE_TAG,
+    VDS_MMR_SHA256
 } from "@univocity/cosecbor/constants.sol";
 import {
     buildSigStructure,
@@ -50,13 +52,10 @@ import {
     HeaderLabelOrder,
     IntegerOutOfRange,
     InvalidCoseCborStructure,
-    UnexpectedMajorType
+    UnexpectedMajorType,
+    UnsupportedVds
 } from "@univocity/cosecbor/cosecbor.sol";
-import {
-    cborInt,
-    cborUint,
-    VDS_CONSISTENCY
-} from "../shared/ConsistencyHeader.sol";
+import {cborInt, cborUint} from "../shared/ConsistencyHeader.sol";
 import {
     inclusionProofPathLength
 } from "../algorithms/InclusionProofPathOracle.sol";
@@ -429,18 +428,30 @@ contract UnivocityConsistencyProofTest is UnivocityTestHelper {
         assertEq(univocity.logState(TEST_LOG_ID).size, 16);
     }
 
-    /// @notice The alg-only header receipts carried before ADR-0066 reverts
-    ///    MissingSignedTreeSize: the label is required.
+    /// @notice The header receipts carried before ADR-0066, {1: alg,
+    ///    395: 3}, reverts MissingSignedTreeSize: the label is required.
+    ///    An alg-only header reverts UnsupportedVds first: vds 3 is
+    ///    required too (ADR-0072 D7).
     function test_publishCheckpoint_headerWithoutTreeSize2_reverts() public {
         bytes32[][] memory paths = _paths1(_path1(keccak256("leaf1")));
         bytes32 root3 =
             includedRootHarness.callIncludedRoot(0, PEAK1, paths[0]);
         ConsistencyProof[] memory proofs = new ConsistencyProof[](1);
         proofs[0] = _proof(1, 3, paths, new bytes32[](0));
-        bytes memory algOnly = abi.encodePacked(hex"a101", cborInt(ALG_KS256));
-        assertEq(algOnly, hex"a1013a00010106");
+        bytes memory noSize = abi.encodePacked(
+            hex"a2",
+            hex"01",
+            cborInt(ALG_KS256),
+            hex"19018b",
+            cborUint(VDS_MMR_SHA256)
+        );
 
         vm.expectRevert(IUnivocityErrors.MissingSignedTreeSize.selector);
+        _publishTestLog(_signReceiptWithHeader(proofs, _toAcc(root3), noSize));
+
+        bytes memory algOnly = abi.encodePacked(hex"a101", cborInt(ALG_KS256));
+        assertEq(algOnly, hex"a1013a00010106");
+        vm.expectRevert(UnsupportedVds.selector);
         _publishTestLog(_signReceiptWithHeader(proofs, _toAcc(root3), algOnly));
         assertEq(univocity.logState(TEST_LOG_ID).size, 1);
     }
@@ -455,9 +466,11 @@ contract UnivocityConsistencyProofTest is UnivocityTestHelper {
         ConsistencyProof[] memory proofs = new ConsistencyProof[](1);
         proofs[0] = _proof(1, 3, paths, new bytes32[](0));
         bytes memory negative = abi.encodePacked(
-            hex"a2",
+            hex"a3",
             hex"01",
             cborInt(ALG_KS256),
+            hex"19018b",
+            cborUint(VDS_MMR_SHA256),
             cborInt(LABEL_TREE_SIZE_2),
             cborInt(-3)
         );
@@ -506,9 +519,10 @@ contract UnivocityConsistencyProofTest is UnivocityTestHelper {
         assertEq(univocity.logState(TEST_LOG_ID).accumulator[1], leaf3);
     }
 
-    /// @notice Keys must be in canonical order. The sealer's header with
-    ///    its keys reversed, {tree-size-2, 395, 1}, reverts
-    ///    HeaderLabelOrder(395): the Go decoder rejects the same bytes.
+    /// @notice Labels must strictly increase in bytewise order (ADR-0075
+    ///    D2). The sealer's header with its labels reversed, {tree-size-2,
+    ///    395, 1}, reverts HeaderLabelOrder at vds's label, offset 7: the
+    ///    Go decoder rejects the same bytes.
     function test_publishCheckpoint_headerKeyOrder_reverts() public {
         (ConsistencyProof[] memory proofs, bytes32 root3) = _proof1To3();
         bytes memory reversed = abi.encodePacked(
@@ -516,14 +530,12 @@ contract UnivocityConsistencyProofTest is UnivocityTestHelper {
             cborInt(LABEL_TREE_SIZE_2),
             cborUint(3),
             hex"19018b",
-            cborUint(VDS_CONSISTENCY),
+            cborUint(VDS_MMR_SHA256),
             hex"01",
             cborInt(ALG_KS256)
         );
 
-        vm.expectRevert(
-            abi.encodeWithSelector(HeaderLabelOrder.selector, int64(395))
-        );
+        vm.expectRevert(abi.encodeWithSelector(HeaderLabelOrder.selector, 7));
         _publishTestLog(
             _signReceiptWithHeader(proofs, _toAcc(root3), reversed)
         );
@@ -531,14 +543,16 @@ contract UnivocityConsistencyProofTest is UnivocityTestHelper {
     }
 
     /// @notice tree-size-2 appearing twice, {.., ts2: 3, ts2: 10}, reverts
-    ///    DuplicateHeaderLabel(-65933): a verifier reading the last
-    ///    occurrence would anchor 10 where this contract reads 3.
+    ///    DuplicateHeaderLabel at the second, offset 17: a verifier reading
+    ///    the last occurrence would anchor 10 where this contract reads 3.
     function test_publishCheckpoint_duplicateTreeSize2_reverts() public {
         (ConsistencyProof[] memory proofs, bytes32 root3) = _proof1To3();
         bytes memory header = abi.encodePacked(
-            hex"a3",
+            hex"a4",
             hex"01",
             cborInt(ALG_KS256),
+            hex"19018b",
+            cborUint(VDS_MMR_SHA256),
             cborInt(LABEL_TREE_SIZE_2),
             cborUint(3),
             cborInt(LABEL_TREE_SIZE_2),
@@ -546,18 +560,15 @@ contract UnivocityConsistencyProofTest is UnivocityTestHelper {
         );
 
         vm.expectRevert(
-            abi.encodeWithSelector(
-                DuplicateHeaderLabel.selector, LABEL_TREE_SIZE_2
-            )
+            abi.encodeWithSelector(DuplicateHeaderLabel.selector, 17)
         );
         _publishTestLog(_signReceiptWithHeader(proofs, _toAcc(root3), header));
         assertEq(univocity.logState(TEST_LOG_ID).size, 1);
     }
 
-    /// @notice A duplicate of a label the contract does not read (395)
-    ///    reverts the same way: the header is not well-formed CBOR and
-    ///    strict decoders reject it.
-    function test_publishCheckpoint_duplicateUnreadLabel_reverts() public {
+    /// @notice A duplicate vds (395) reverts the same way, at the second
+    ///    one, offset 11.
+    function test_publishCheckpoint_duplicateVds_reverts() public {
         (ConsistencyProof[] memory proofs, bytes32 root3) = _proof1To3();
         bytes memory header = abi.encodePacked(
             hex"a4",
@@ -572,62 +583,77 @@ contract UnivocityConsistencyProofTest is UnivocityTestHelper {
         );
 
         vm.expectRevert(
-            abi.encodeWithSelector(DuplicateHeaderLabel.selector, int64(395))
+            abi.encodeWithSelector(DuplicateHeaderLabel.selector, 11)
         );
         _publishTestLog(_signReceiptWithHeader(proofs, _toAcc(root3), header));
         assertEq(univocity.logState(TEST_LOG_ID).size, 1);
     }
 
-    /// @notice A tagged size (tag 0 over 3) reverts InvalidCoseCborStructure:
-    ///    the walk skips only definite-length major types 0-5.
+    /// @notice A tagged size (tag 0 over 3) is well-formed and stepped
+    ///    over, but a size is an unsigned integer and a tag is not
+    ///    (ADR-0075 D3): UnexpectedMajorType(6, 0).
     function test_publishCheckpoint_taggedTreeSize2_reverts() public {
         (ConsistencyProof[] memory proofs, bytes32 root3) = _proof1To3();
         bytes memory header = abi.encodePacked(
-            hex"a2",
+            hex"a3",
             hex"01",
             cborInt(ALG_KS256),
+            hex"19018b",
+            cborUint(VDS_MMR_SHA256),
             cborInt(LABEL_TREE_SIZE_2),
             hex"c0",
             cborUint(3)
         );
 
-        vm.expectRevert(InvalidCoseCborStructure.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                UnexpectedMajorType.selector, MAJOR_TYPE_TAG, MAJOR_TYPE_UINT
+            )
+        );
         _publishTestLog(_signReceiptWithHeader(proofs, _toAcc(root3), header));
         assertEq(univocity.logState(TEST_LOG_ID).size, 1);
     }
 
-    /// @notice An indefinite-length bstr (5f .. ff) under an unread label
-    ///    reverts InvalidCoseCborStructure; a simple value (f6) under one
-    ///    is skipped and the checkpoint publishes.
-    function test_publishCheckpoint_indefiniteRejected_simpleSkipped() public {
+    /// @notice The value of an unread label is stepped over, checked only
+    ///    for being well-formed (ADR-0075 D1): a break code that closes
+    ///    nothing reverts InvalidCoseCborStructure; an indefinite-length
+    ///    bstr (5f .. ff) inside a nested map is stepped over and the
+    ///    checkpoint publishes.
+    function test_publishCheckpoint_unreadValueSteppedOver() public {
         (ConsistencyProof[] memory proofs, bytes32 root3) = _proof1To3();
-        bytes memory indefinite = abi.encodePacked(
-            hex"a3",
-            hex"01",
-            cborInt(ALG_KS256),
-            hex"04",
-            hex"5f4101ff",
-            cborInt(LABEL_TREE_SIZE_2),
-            cborUint(3)
-        );
         vm.expectRevert(InvalidCoseCborStructure.selector);
         _publishTestLog(
-            _signReceiptWithHeader(proofs, _toAcc(root3), indefinite)
+            _signReceiptWithHeader(proofs, _toAcc(root3), _withUnread(hex"ff"))
         );
         assertEq(univocity.logState(TEST_LOG_ID).size, 1);
 
-        bytes memory simple = abi.encodePacked(
-            hex"a3",
+        _publishTestLog(
+            _signReceiptWithHeader(
+                proofs, _toAcc(root3), _withUnread(hex"a1005f4101ff")
+            )
+        );
+        assertEq(univocity.logState(TEST_LOG_ID).size, 3);
+        assertEq(univocity.logState(TEST_LOG_ID).accumulator[0], root3);
+    }
+
+    /// @notice {1: KS256, 4: value, 395: 3, tree-size-2: 3}, `value`
+    ///    verbatim.
+    function _withUnread(bytes memory value)
+        internal
+        pure
+        returns (bytes memory)
+    {
+        return abi.encodePacked(
+            hex"a4",
             hex"01",
             cborInt(ALG_KS256),
             hex"04",
-            hex"f6",
+            value,
+            hex"19018b",
+            cborUint(VDS_MMR_SHA256),
             cborInt(LABEL_TREE_SIZE_2),
             cborUint(3)
         );
-        _publishTestLog(_signReceiptWithHeader(proofs, _toAcc(root3), simple));
-        assertEq(univocity.logState(TEST_LOG_ID).size, 3);
-        assertEq(univocity.logState(TEST_LOG_ID).accumulator[0], root3);
     }
 
     /// @notice The unsigned key 2^64 - 65933, which a wrapping int64 cast
@@ -653,24 +679,14 @@ contract UnivocityConsistencyProofTest is UnivocityTestHelper {
         assertEq(univocity.logState(TEST_LOG_ID).size, 1);
     }
 
-    /// @notice Non-canonical encodings of an otherwise valid header
-    ///    revert: the size in a wider argument than it needs, and a
-    ///    trailing byte after the map. Both are rejected by the Go decoder;
-    ///    accepting either would anchor a checkpoint it does not read.
-    function test_publishCheckpoint_nonCanonicalHeader_reverts() public {
+    /// @notice A trailing byte after the map reverts: the map must fill
+    ///    the header (ADR-0075 D2). The size is read by value, so written
+    ///    in a wider argument than it needs (18 03) it is still 3 and the
+    ///    checkpoint publishes (ADR-0075 D3).
+    function test_publishCheckpoint_trailingByteReverts_wideSizeReads()
+        public
+    {
         (ConsistencyProof[] memory proofs, bytes32 root3) = _proof1To3();
-        bytes memory wideSize = abi.encodePacked(
-            hex"a2",
-            hex"01",
-            cborInt(ALG_KS256),
-            cborInt(LABEL_TREE_SIZE_2),
-            hex"1803"
-        );
-        vm.expectRevert(InvalidCoseCborStructure.selector);
-        _publishTestLog(
-            _signReceiptWithHeader(proofs, _toAcc(root3), wideSize)
-        );
-
         bytes memory trailing = abi.encodePacked(
             _consistencyProtectedHeader(ALG_KS256, 3), hex"00"
         );
@@ -679,6 +695,20 @@ contract UnivocityConsistencyProofTest is UnivocityTestHelper {
             _signReceiptWithHeader(proofs, _toAcc(root3), trailing)
         );
         assertEq(univocity.logState(TEST_LOG_ID).size, 1);
+
+        bytes memory wideSize = abi.encodePacked(
+            hex"a3",
+            hex"01",
+            cborInt(ALG_KS256),
+            hex"19018b",
+            cborUint(VDS_MMR_SHA256),
+            cborInt(LABEL_TREE_SIZE_2),
+            hex"1803"
+        );
+        _publishTestLog(
+            _signReceiptWithHeader(proofs, _toAcc(root3), wideSize)
+        );
+        assertEq(univocity.logState(TEST_LOG_ID).size, 3);
     }
 
     /// @notice A map declaring more pairs than its bytes hold reverts
