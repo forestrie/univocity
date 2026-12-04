@@ -123,7 +123,8 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
 
     /// @notice A grant's inclusion in its owner is bounded at 62 too:
     ///    index_height(index) + path length, so a leaf at index 1 with 63
-    ///    siblings reverts PathTooLong before its leaf is built.
+    ///    siblings reverts PathTooLong before its leaf is built, and so does
+    ///    the index 2^64 - 1, whose leaf cannot be built at all.
     function test_childGrant_pathPastBound_revertsPathTooLong() public {
         PublishGrant memory g = _publishGrant(
             keccak256("bounded-child"),
@@ -138,6 +139,13 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
         univocity.publishCheckpoint(
             _buildConsistencyReceipt(_toAcc(keccak256("child-peak"))),
             _buildPaymentInclusionProof(1, new bytes32[](63)),
+            IDTIMESTAMP_TEST,
+            g
+        );
+        vm.expectRevert(IUnivocityErrors.PathTooLong.selector);
+        univocity.publishCheckpoint(
+            _buildConsistencyReceipt(_toAcc(keccak256("child-peak"))),
+            _buildPaymentInclusionProof(type(uint64).max, new bytes32[](0)),
             IDTIMESTAMP_TEST,
             g
         );

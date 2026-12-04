@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {LogState, PublishGrant} from "@univocity/interfaces/types.sol";
 import {
+    boundedHeightAndLastLeaf,
     verifyInclusionAtSize as _verifyInclusionAtSize,
     verifyInclusionStorage as _verifyInclusionStorage
 } from "@univocity/algorithms/includedRoot.sol";
@@ -108,9 +109,11 @@ library LibLogState {
         uint64 index,
         bytes32[] calldata proof
     ) internal view returns (bool) {
-        bytes32 leafCommitment = _leafCommitment(
-            index, grantIDTimestampBe, publishGrant
-        );
+        // The 62 bound and the refusal of index 2^64 - 1 come first, so
+        // neither costs the leaf's hashes nor surfaces as a Panic.
+        boundedHeightAndLastLeaf(index, proof.length);
+        bytes32 leafCommitment =
+            _leafCommitment(index, grantIDTimestampBe, publishGrant);
         return _verifyInclusionStorage(
             index, leafCommitment, proof, log.accumulator, log.size
         );
