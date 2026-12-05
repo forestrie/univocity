@@ -5,7 +5,7 @@ import {LogState, PublishGrant} from "@univocity/interfaces/types.sol";
 import {
     boundedHeightAndLastLeaf,
     verifyInclusionAtSize as _verifyInclusionAtSize,
-    verifyInclusionStorage as _verifyInclusionStorage
+    verifyBoundedInclusionStorage
 } from "@univocity/algorithms/includedRoot.sol";
 import {committingPeakIndex} from "@univocity/algorithms/peaks.sol";
 import {leafValue} from "@univocity/algorithms/leafValue.sol";
@@ -110,12 +110,20 @@ library LibLogState {
         bytes32[] calldata proof
     ) internal view returns (bool) {
         // The 62 bound and the refusal of index 2^64 - 1 come first, so
-        // neither costs the leaf's hashes nor surfaces as a Panic.
-        boundedHeightAndLastLeaf(index, proof.length);
+        // neither costs the leaf's hashes nor surfaces as a Panic. Its
+        // height and leaf index are the walk's, so it runs once.
+        (uint256 g, uint256 leafIndex) =
+            boundedHeightAndLastLeaf(index, proof.length);
         bytes32 leafCommitment =
             _leafCommitment(index, grantIDTimestampBe, publishGrant);
-        return _verifyInclusionStorage(
-            index, leafCommitment, proof, log.accumulator, log.size
+        return verifyBoundedInclusionStorage(
+            index,
+            g,
+            leafIndex,
+            leafCommitment,
+            proof,
+            log.accumulator,
+            log.size
         );
     }
 }

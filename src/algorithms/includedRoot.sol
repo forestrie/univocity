@@ -264,6 +264,24 @@ function verifyInclusionStorage(
 ) view returns (bool) {
     (uint256 g, uint256 leafIndex) =
         boundedHeightAndLastLeaf(leafMMRIndex, proof.length);
+    return verifyBoundedInclusionStorage(
+        leafMMRIndex, g, leafIndex, nodeHash, proof, accumulator, mmrSize
+    );
+}
+
+/// @notice verifyInclusionStorage for a caller that has already run the
+///    62 bound: `g` and `leafIndex` are what boundedHeightAndLastLeaf
+///    returned for leafMMRIndex and this proof, so the bound is not run
+///    twice.
+function verifyBoundedInclusionStorage(
+    uint256 leafMMRIndex,
+    uint256 g,
+    uint256 leafIndex,
+    bytes32 nodeHash,
+    bytes32[] calldata proof,
+    bytes32[] storage accumulator,
+    uint256 mmrSize
+) view returns (bool) {
     if (mmrSize == 0) return false;
 
     bytes32 root = proofLengthRootStorage(accumulator, mmrSize, proof.length);
