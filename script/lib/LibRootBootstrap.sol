@@ -92,6 +92,25 @@ library LibRootBootstrap {
         }
     }
 
+    /// @notice Reverts RootLogIdNotDerived unless `callData`, a
+    ///    publishCheckpoint call, carries a grant whose log id is
+    ///    rootLogIdFor(instance). Guards a payload taken as input, which
+    ///    would otherwise fix the instance's set-once root at whatever
+    ///    log id it names.
+    function requireCalldataFor(address instance, bytes memory callData)
+        internal
+        pure
+    {
+        bytes memory args = new bytes(callData.length - 4);
+        for (uint256 i = 0; i < args.length; i++) {
+            args[i] = callData[i + 4];
+        }
+        (,,, PublishGrant memory grant) = abi.decode(
+            args, (ConsistencyReceipt, InclusionProof, bytes8, PublishGrant)
+        );
+        requireDerived(instance, grant.logId);
+    }
+
     /// @notice Builds the root's first checkpoint.
     /// @param instance The ImutableUnivocity the root is for; its address
     ///    gives the root log id.

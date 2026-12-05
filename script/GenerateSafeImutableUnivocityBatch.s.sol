@@ -5,6 +5,7 @@ import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 import {ALG_KS256} from "@univocity/cosecbor/constants.sol";
 import {ImutableUnivocity} from "@univocity/contracts/ImutableUnivocity.sol";
+import {LibRootBootstrap} from "./lib/LibRootBootstrap.sol";
 import {IUnivocity} from "@univocity/interfaces/IUnivocity.sol";
 
 interface ICreateCall {
@@ -34,7 +35,6 @@ contract GenerateSafeImutableUnivocityBatch is Script {
         uint256 createdAt =
             vm.envOr("SAFE_BATCH_CREATED_AT", block.timestamp * 1000);
         bytes32 salt = vm.envOr("SAFE_BATCH_SALT", _defaultSalt(safe));
-        bytes memory rootBootstrapCallData = _rootBootstrapCallData();
 
         bytes memory bootstrapKey = abi.encodePacked(safe);
         bytes memory deploymentData = abi.encodePacked(
@@ -43,6 +43,7 @@ contract GenerateSafeImutableUnivocityBatch is Script {
         );
         address predicted =
             _computeCreate2Address(createCall, salt, deploymentData);
+        bytes memory rootBootstrapCallData = _rootBootstrapCallData(predicted);
         bytes memory createData = abi.encodeCall(
             ICreateCall.performCreate2, (0, deploymentData, salt)
         );
@@ -99,7 +100,7 @@ contract GenerateSafeImutableUnivocityBatch is Script {
         );
     }
 
-    function _rootBootstrapCallData()
+    function _rootBootstrapCallData(address predicted)
         internal
         view
         returns (bytes memory callData)
@@ -125,6 +126,8 @@ contract GenerateSafeImutableUnivocityBatch is Script {
         if (bytes4(callData) != IUnivocity.publishCheckpoint.selector) {
             revert("ROOT_BOOTSTRAP_CALLDATA must call publishCheckpoint");
         }
+        // The payload's grant must name this instance's own root log id.
+        LibRootBootstrap.requireCalldataFor(predicted, callData);
     }
 
     function _defaultSalt(address safe) internal pure returns (bytes32) {

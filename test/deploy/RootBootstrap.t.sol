@@ -38,6 +38,13 @@ contract RootLogIdCheck {
     {
         LibRootBootstrap.requireGivenDerived(instance, given);
     }
+
+    function requireCalldataFor(address instance, bytes memory callData)
+        external
+        pure
+    {
+        LibRootBootstrap.requireCalldataFor(instance, callData);
+    }
 }
 
 contract SignedMessageSafe {
@@ -137,6 +144,43 @@ contract RootBootstrapTest is Test {
                 ImutableUnivocity(at[i]), abi.encodePacked(es256X, es256Y)
             );
         }
+    }
+
+    /// @dev The root payload a batch carries is accepted for the instance
+    ///    it was built for, and refused for any other: a payload built
+    ///    for instance A would otherwise fix instance B's root at A's id.
+    function test_requireCalldataFor_acceptsDerivedPayload() public view {
+        address instance = 0xb5906A91eF30dA435Ff13d27619Bc6F76282d19D;
+        harness.requireCalldataFor(instance, _rootCalldata(instance));
+    }
+
+    function test_requireCalldataFor_refusesPayloadBuiltForAnotherInstance()
+        public
+    {
+        address a = 0xb5906A91eF30dA435Ff13d27619Bc6F76282d19D;
+        address b = 0x7a4e8AAe6Dd0F7a0c5E5C1e64A7C1b6E9ae6B3f1;
+        bytes memory forA = _rootCalldata(a);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibRootBootstrap.RootLogIdNotDerived.selector,
+                LibRootBootstrap.rootLogIdFor(a),
+                LibRootBootstrap.rootLogIdFor(b)
+            )
+        );
+        harness.requireCalldataFor(b, forA);
+    }
+
+    function _rootCalldata(address instance)
+        internal
+        view
+        returns (bytes memory)
+    {
+        (PublishGrant memory grant, ConsistencyReceipt memory receipt,) = LibRootBootstrap.build(
+            instance,
+            abi.encodePacked(es256X, es256Y),
+            LibRootBootstrap.ES256_PROTECTED_HEADER
+        );
+        return LibRootBootstrap.publishCalldata(receipt, grant);
     }
 
     /// @dev Zero (unset) and the derived id pass; the legacy id and the
