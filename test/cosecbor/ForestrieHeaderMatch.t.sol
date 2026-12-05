@@ -190,7 +190,8 @@ contract ForestrieHeaderMatchTest is Test {
 
     /// @notice An alg with an 8-byte head is declined by the fast path,
     ///    which keeps the int64 it writes clean, and the walk reverts
-    ///    IntegerOutOfRange: -2^64 + 6 is not an int64.
+    ///    IntegerOutOfRange: 2^64 - 7 is not an int64; cast with
+    ///    wrapping, it would read as -7 (ES256).
     function test_eightByteAlgHead_declinedAndWalkReverts() public {
         bytes memory header = hex"a3011bfffffffffffffff919018b033a0001018c08";
         (bool hit,,) = h.matched(header);
@@ -201,7 +202,8 @@ contract ForestrieHeaderMatchTest is Test {
             )
         );
         h.walked(header);
-        // The same head, shortest form: the fast path takes it.
+        // The int64 it would wrap to, -7, in shortest form: the fast path
+        // takes it.
         (hit,,) = h.matched(hex"a30126" hex"19018b033a0001018c08");
         assertTrue(hit, "a one-byte alg is a hit");
     }
