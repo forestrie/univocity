@@ -3,66 +3,46 @@ pragma solidity ^0.8.24;
 
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
-import {IUnivocity} from "@univocity/interfaces/IUnivocity.sol";
 import {
-    GF_AUTH_LOG,
-    GF_CREATE,
-    GF_EXTEND,
-    GC_AUTH_LOG
-} from "@univocity/interfaces/constants.sol";
-import {buildSigStructure} from "@univocity/cosecbor/cosecbor.sol";
-import {LibLeafEncoding} from "@univocity/algorithms/lib/LibLeafEncoding.sol";
-import {
-    ConsistencyProof,
     ConsistencyReceipt,
-    DelegationProof,
-    InclusionProof,
     PublishGrant
 } from "@univocity/interfaces/types.sol";
+import {LibRootBootstrap} from "./lib/LibRootBootstrap.sol";
 
 /// @title BuildSafeRootBootstrap
 /// @notice Builds root `publishCheckpoint` calldata for an ImutableUnivocity whose
 ///    KS256 bootstrap signer is a Safe. Emits JSON for `ROOT_BOOTSTRAP_JSON` and a
 ///    two-step Safe batch (signMessage then publishCheckpoint).
+/// @dev Env: IMUTABLE_UNIVOCITY_ADDRESS and ROOT_LOG_ID (32-byte hex, high
+///    16 bytes zero), neither with a default; SAFE_ADDRESS and
+///    SIGN_MESSAGE_LIB_ADDRESS optional. WRITE_SAFE_BATCH=true writes
+///    outputPaths, which name the instance, so a run never replaces the
+///    committed -00 records beside them. The receipt hash the Safe approves
+///    depends on the root grant (log id, Safe) and the protected header,
+///    not on the instance.
 contract BuildSafeRootBootstrap is Script {
     address internal constant DEFAULT_SAFE =
         0x1528b86ff561f617602356efdbD05908a07AA788;
-    address internal constant DEFAULT_UNIVOCITY =
-        0x611dd70B2D36c87B29878089eD8a7aDc68E4441B;
     address internal constant SIGN_MESSAGE_LIB =
         0xd53cd0aB83D845Ac265BE939c57F53AD838012c9;
 
-    bytes32 internal constant AUTHORITY_LOG_ID = keccak256("authority-log");
-    bytes8 internal constant IDTIMESTAMP_AUTH = bytes8(0);
-    /// @notice Protected header of the root's first checkpoint receipt:
-    ///    {1: alg, 395: 3, tree-size-2: 1} (ADR-0066), the layout the
-    ///    sealer signs. The size is signed; the contract requires it to
-    ///    match the proof's treeSize2.
-    bytes internal constant PROTECTED_HEADER =
-        hex"a3013a0001010619018b033a0001018c01";
-    uint256 internal constant GRANT_ROOT = GF_CREATE | GF_EXTEND | GF_AUTH_LOG;
-
     function run() external {
         address safe = vm.envOr("SAFE_ADDRESS", DEFAULT_SAFE);
-        address univocity =
-            vm.envOr("IMUTABLE_UNIVOCITY_ADDRESS", DEFAULT_UNIVOCITY);
+        address univocity = vm.envAddress("IMUTABLE_UNIVOCITY_ADDRESS");
+        bytes32 rootLogId = vm.envBytes32(LibRootBootstrap.ROOT_LOG_ID_ENV);
         address signMessageLib =
             vm.envOr("SIGN_MESSAGE_LIB_ADDRESS", SIGN_MESSAGE_LIB);
 
         (,, bytes32 receiptHash, bytes memory publishCalldata) =
-            _buildBootstrapPayload(safe);
-
-        bytes memory signMessageData = abi.encode(receiptHash);
-        bytes memory signMessageCalldata =
-            abi.encodeCall(ISignMessageLib.signMessage, (signMessageData));
+            _buildBootstrapPayload(safe, rootLogId);
+        (, bytes memory signMessageCalldata) = signMessagePayload(receiptHash);
 
         string memory payloadJson = _payloadJson(
             safe,
             univocity,
+            rootLogId,
             signMessageLib,
             receiptHash,
-            signMessageData,
-            signMessageCalldata,
             publishCalldata
         );
 
@@ -80,7 +60,7 @@ contract BuildSafeRootBootstrap is Script {
 
         console.log("Safe:", safe);
         console.log("ImutableUnivocity:", univocity);
-        console.log("Authority logId:", vm.toString(AUTHORITY_LOG_ID));
+        console.log("Root logId:", vm.toString(rootLogId));
         console.log(
             "Receipt hash (KS256 / ERC-1271):", vm.toString(receiptHash)
         );
@@ -93,24 +73,11 @@ contract BuildSafeRootBootstrap is Script {
         console.log("Safe batch JSON:");
         console.log(batchJson);
 
-        string memory outDir = "deployments/safe";
-        string memory payloadPath = string.concat(
-            outDir,
-            "/root-bootstrap-payload-",
-            vm.toString(block.chainid),
-            ".json"
-        );
-        string memory batchPath = string.concat(
-            outDir,
-            "/imutable-univocity-bootstrap-",
-            vm.toString(block.chainid),
-            "-safe-",
-            vm.toString(safe),
-            ".json"
-        );
+        (string memory payloadPath, string memory batchPath) =
+            outputPaths(block.chainid, safe, univocity);
 
         if (vm.envOr("WRITE_SAFE_BATCH", false)) {
-            vm.createDir(outDir, true);
+            vm.createDir("deployments/safe", true);
             vm.writeFile(payloadPath, payloadJson);
             vm.writeFile(batchPath, batchJson);
             console.log("Wrote:", payloadPath);
@@ -118,7 +85,18 @@ contract BuildSafeRootBootstrap is Script {
         }
     }
 
-    function _buildBootstrapPayload(address safe)
+    /// @notice The root bootstrap for an instance whose KS256 bootstrap
+    ///    signer is `safe`.
+    /// @param safe The Safe, the instance's KS256 bootstrap signer.
+    /// @param rootLogId The root authority log id; reverts
+    ///    RootLogIdNotCanonical unless its high 16 bytes are zero.
+    /// @return grant The root grant (grantData = the Safe's address).
+    /// @return receipt The consistency receipt; empty signature, as the
+    ///    Safe approves receiptHash through ERC-1271.
+    /// @return receiptHash keccak256 of the receipt's Sig_structure.
+    /// @return publishCalldata publishCheckpoint calldata, the batch's
+    ///    second transaction.
+    function _buildBootstrapPayload(address safe, bytes32 rootLogId)
         public
         pure
         returns (
@@ -128,78 +106,68 @@ contract BuildSafeRootBootstrap is Script {
             bytes memory publishCalldata
         )
     {
-        grant = PublishGrant({
-            logId: AUTHORITY_LOG_ID,
-            grant: GRANT_ROOT,
-            request: GC_AUTH_LOG,
-            maxHeight: 0,
-            minGrowth: 0,
-            ownerLogId: bytes32(0),
-            grantData: abi.encodePacked(safe)
-        });
-
-        bytes32 leaf0 =
-            LibLeafEncoding.leafCommitment(0, IDTIMESTAMP_AUTH, grant);
-        bytes32[] memory accMem = _toAcc(leaf0);
-
-        ConsistencyProof[] memory proofs = new ConsistencyProof[](1);
-        proofs[0] = ConsistencyProof({
-            treeSize1: 0,
-            treeSize2: 1,
-            paths: new bytes32[][](0),
-            rightPeaks: accMem
-        });
-
-        bytes32 commitment = sha256(abi.encodePacked(accMem));
-        bytes memory sigStruct =
-            buildSigStructure(PROTECTED_HEADER, abi.encodePacked(commitment));
-        receiptHash = keccak256(sigStruct);
-
-        receipt = ConsistencyReceipt({
-            protectedHeader: PROTECTED_HEADER,
-            signature: "",
-            consistencyProofs: proofs,
-            delegationProof: DelegationProof({
-                protectedHeader: "",
-                delegationKey: "",
-                mmrStart: 0,
-                mmrEnd: 0,
-                signature: "",
-                algData: new bytes[](0)
-            })
-        });
-
-        publishCalldata = abi.encodeCall(
-            IUnivocity.publishCheckpoint,
-            (
-                receipt,
-                InclusionProof({index: 0, path: new bytes32[](0)}),
-                IDTIMESTAMP_AUTH,
-                grant
-            )
+        bytes memory sigStructure;
+        (grant, receipt, sigStructure) = LibRootBootstrap.build(
+            rootLogId,
+            abi.encodePacked(safe),
+            LibRootBootstrap.KS256_PROTECTED_HEADER
         );
+        receiptHash = keccak256(sigStructure);
+        publishCalldata = LibRootBootstrap.publishCalldata(receipt, grant);
     }
 
-    function _toAcc(bytes32 peak)
-        internal
+    /// @notice The batch's first transaction, which the Safe DelegateCalls
+    ///    to SignMessageLib so that it approves receiptHash.
+    /// @return signMessageData abi.encode(receiptHash), the message signed.
+    /// @return signMessageCalldata signMessage(signMessageData) calldata.
+    function signMessagePayload(bytes32 receiptHash)
+        public
         pure
-        returns (bytes32[] memory accMem)
+        returns (
+            bytes memory signMessageData,
+            bytes memory signMessageCalldata
+        )
     {
-        accMem = new bytes32[](1);
-        accMem[0] = peak;
+        signMessageData = abi.encode(receiptHash);
+        signMessageCalldata =
+            abi.encodeCall(ISignMessageLib.signMessage, (signMessageData));
+    }
+
+    /// @notice Where WRITE_SAFE_BATCH writes: per chain, per instance and,
+    ///    for the batch, per Safe.
+    /// @return payloadPath The calldata and receipt hash reference.
+    /// @return batchPath The two-step Safe Transaction Builder batch.
+    function outputPaths(uint256 chainId, address safe, address univocity)
+        public
+        pure
+        returns (string memory payloadPath, string memory batchPath)
+    {
+        string memory instance = string.concat(
+            vm.toString(chainId), "-", vm.toString(univocity)
+        );
+        payloadPath = string.concat(
+            "deployments/safe/root-bootstrap-payload-", instance, ".json"
+        );
+        batchPath = string.concat(
+            "deployments/safe/imutable-univocity-bootstrap-",
+            instance,
+            "-safe-",
+            vm.toString(safe),
+            ".json"
+        );
     }
 
     function _payloadJson(
         address safe,
         address univocity,
+        bytes32 rootLogId,
         address signMessageLib,
         bytes32 receiptHash,
-        bytes memory signMessageData,
-        bytes memory signMessageCalldata,
         bytes memory publishCalldata
     ) internal pure returns (string memory) {
-        return string.concat(
-            "{\n",
+        (bytes memory signMessageData, bytes memory signMessageCalldata) =
+            signMessagePayload(receiptHash);
+        string memory root = string.concat(
             '  "safe": "',
             vm.toString(safe),
             '",\n',
@@ -207,11 +175,15 @@ contract BuildSafeRootBootstrap is Script {
             vm.toString(univocity),
             '",\n',
             '  "authorityLogId": "',
-            vm.toString(AUTHORITY_LOG_ID),
+            vm.toString(rootLogId),
             '",\n',
             '  "receiptHash": "',
             vm.toString(receiptHash),
-            '",\n',
+            '",\n'
+        );
+        return string.concat(
+            "{\n",
+            root,
             '  "signMessageLib": "',
             vm.toString(signMessageLib),
             '",\n',

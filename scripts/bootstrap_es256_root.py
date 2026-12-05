@@ -32,18 +32,21 @@ def es256_private_key_scalar() -> str:
 def main() -> int:
     rpc_url = require_env("RPC_URL")
     univocity = require_env("IMUTABLE_UNIVOCITY_ADDRESS")
+    # 32-byte hex, high 16 bytes zero; the forge script refuses others.
+    root_log_id = require_env("ROOT_LOG_ID")
     coords = load_pem_es256_coords()
     gas_pk, gas_addr = select_gas_payer_private_key(rpc_url)
     es256_pk = es256_private_key_scalar()
 
     env = os.environ.copy()
     env["IMUTABLE_UNIVOCITY_ADDRESS"] = univocity
+    env["ROOT_LOG_ID"] = root_log_id
     env["ES256_X"] = coords.x_hex
     env["ES256_Y"] = coords.y_hex
     env["ES256_PRIVATE_KEY"] = es256_pk
     env["PRIVATE_KEY"] = gas_pk
 
-    print(f"Bootstrapping {univocity} (gas payer {gas_addr})")
+    print(f"Bootstrapping {univocity} root {root_log_id} (gas payer {gas_addr})")
     proc = subprocess.run(
         [
             "forge",

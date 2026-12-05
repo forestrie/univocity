@@ -2,7 +2,12 @@
 
 Direct EOA deploy + P-256 root bootstrap (no Safe).
 
-## Current deployment
+## -00 deployment
+
+This instance runs the MMR profile -00 contracts, and stays for -00 logs.
+Its root log id, `keccak256("authority-log")`, has a non-zero high half,
+which the -01 contracts refuse (`GrantLogIdNotCanonical`, protocol
+ADR-0076), so a -01 instance takes a new root log id.
 
 | Field | Value |
 |-------|-------|
@@ -11,10 +16,18 @@ Direct EOA deploy + P-256 root bootstrap (no Safe).
 | **Authority logId** | `0x6d6c21779ef147a886fbd629b0fa9fe6bf4de826e8cdc2bfe67c134ddfc725c1` |
 | **E2E genesis log UUID** | `b5906a91-ef30-da43-5ff1-3d27619bc6f7` |
 
+## Root log id
+
+`BootstrapEs256Root` and `BuildEs256RootBootstrap` read the root log id
+from `ROOT_LOG_ID`: 32-byte hex, a UUID in the low 16 bytes, left-padded
+with zeros. There is no default, and the scripts refuse an id whose high
+16 bytes are not zero (`RootLogIdNotCanonical`) before building anything.
+
 ## One-shot deploy + bootstrap
 
 ```bash
 cd univocity
+export ROOT_LOG_ID=0x00000000000000000000000000000000…   # the root log id
 doppler run --project univocity --config dev -- task deploy:imutable:es256
 ```
 
@@ -23,12 +36,15 @@ Or step-by-step:
 ```bash
 doppler run --project univocity --config dev -- python3 scripts/deploy_imutable_es256.py
 export IMUTABLE_UNIVOCITY_ADDRESS=0x…   # from deploy output
+export ROOT_LOG_ID=0x…
 doppler run --project univocity --config dev -- python3 scripts/bootstrap_es256_root.py
 ```
 
 Gas payer: `DEPLOY_KEY` when balance ≥ 0.0008 ETH, else `BOOTSTRAP_MULTISIG_SIGNER`.
 
 ## Doppler secrets (canopy + univocity dev)
+
+The -00 instance's values:
 
 | Secret | Value |
 |--------|-------|
@@ -37,7 +53,10 @@ Gas payer: `DEPLOY_KEY` when balance ≥ 0.0008 ETH, else `BOOTSTRAP_MULTISIG_SI
 
 ## Artifacts
 
-- `root-bootstrap-payload-84532.json` — reference calldata (optional `WRITE_ES256_BOOTSTRAP=1`)
+- `root-bootstrap-payload-<chainId>-<instance>.json` — reference calldata,
+  one per instance (`WRITE_ES256_BOOTSTRAP=true` with
+  `BuildEs256RootBootstrap`). The name carries the instance, so a run
+  never replaces another instance's record.
 
 ## Related
 

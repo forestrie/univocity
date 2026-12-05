@@ -3,117 +3,49 @@ pragma solidity ^0.8.24;
 
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
-import {IUnivocity} from "@univocity/interfaces/IUnivocity.sol";
 import {
-    GF_AUTH_LOG,
-    GF_CREATE,
-    GF_EXTEND,
-    GC_AUTH_LOG
-} from "@univocity/interfaces/constants.sol";
-import {buildSigStructure} from "@univocity/cosecbor/cosecbor.sol";
-import {LibLeafEncoding} from "@univocity/algorithms/lib/LibLeafEncoding.sol";
-import {
-    ConsistencyProof,
     ConsistencyReceipt,
-    DelegationProof,
-    InclusionProof,
     PublishGrant
 } from "@univocity/interfaces/types.sol";
+import {LibRootBootstrap} from "./lib/LibRootBootstrap.sol";
 
 /// @title BuildEs256RootBootstrap
 /// @notice Builds ES256 root bootstrap payload metadata (reference JSON).
+/// @dev Env: IMUTABLE_UNIVOCITY_ADDRESS, ROOT_LOG_ID (32-byte hex, high 16
+///    bytes zero; no default), ES256_X, ES256_Y. WRITE_ES256_BOOTSTRAP=true
+///    writes payloadPath, which names the instance, so a run never
+///    replaces another instance's record.
 contract BuildEs256RootBootstrap is Script {
-    bytes32 internal constant AUTHORITY_LOG_ID = keccak256("authority-log");
-    bytes8 internal constant IDTIMESTAMP_AUTH = bytes8(0);
-    /// @notice Protected header of the root's first checkpoint receipt:
-    ///    {1: alg, 395: 3, tree-size-2: 1} (ADR-0066), the layout the
-    ///    sealer signs. The size is signed; the contract requires it to
-    ///    match the proof's treeSize2.
-    bytes internal constant PROTECTED_HEADER = hex"a3012619018b033a0001018c01";
-    uint256 internal constant GRANT_ROOT = GF_CREATE | GF_EXTEND | GF_AUTH_LOG;
-
     function run() external {
         address univocity = vm.envAddress("IMUTABLE_UNIVOCITY_ADDRESS");
+        bytes32 rootLogId = vm.envBytes32(LibRootBootstrap.ROOT_LOG_ID_ENV);
         bytes32 es256X = vm.envBytes32("ES256_X");
         bytes32 es256Y = vm.envBytes32("ES256_Y");
 
-        PublishGrant memory grant = PublishGrant({
-            logId: AUTHORITY_LOG_ID,
-            grant: GRANT_ROOT,
-            request: GC_AUTH_LOG,
-            maxHeight: 0,
-            minGrowth: 0,
-            ownerLogId: bytes32(0),
-            grantData: abi.encodePacked(es256X, es256Y)
-        });
-
-        bytes32 leaf0 =
-            LibLeafEncoding.leafCommitment(0, IDTIMESTAMP_AUTH, grant);
-        bytes32[] memory accMem = _toAcc(leaf0);
-
-        ConsistencyProof[] memory proofs = new ConsistencyProof[](1);
-        proofs[0] = ConsistencyProof({
-            treeSize1: 0,
-            treeSize2: 1,
-            paths: new bytes32[][](0),
-            rightPeaks: accMem
-        });
-
-        bytes32 commitment = sha256(abi.encodePacked(accMem));
-        bytes memory sigStruct =
-            buildSigStructure(PROTECTED_HEADER, abi.encodePacked(commitment));
-
-        ConsistencyReceipt memory receipt = ConsistencyReceipt({
-            protectedHeader: PROTECTED_HEADER,
-            signature: "",
-            consistencyProofs: proofs,
-            delegationProof: DelegationProof({
-                protectedHeader: "",
-                delegationKey: "",
-                mmrStart: 0,
-                mmrEnd: 0,
-                signature: "",
-                algData: new bytes[](0)
-            })
-        });
-
-        bytes memory publishCalldata = abi.encodeCall(
-            IUnivocity.publishCheckpoint,
-            (
-                receipt,
-                InclusionProof({index: 0, path: new bytes32[](0)}),
-                IDTIMESTAMP_AUTH,
-                grant
-            )
-        );
+        (,, bytes32 sigStructSha256, bytes memory publishCalldata) =
+            buildBootstrapPayload(rootLogId, es256X, es256Y);
 
         console.log("ImutableUnivocity:", univocity);
-        console.log("Authority logId:", vm.toString(AUTHORITY_LOG_ID));
-        console.log("sigStruct sha256:", vm.toString(sha256(sigStruct)));
+        console.log("Root logId:", vm.toString(rootLogId));
+        console.log("sigStruct sha256:", vm.toString(sigStructSha256));
         console.log("publishCalldata length:", publishCalldata.length);
 
         if (vm.envOr("WRITE_ES256_BOOTSTRAP", false)) {
-            string memory outDir = "deployments/es256";
-            vm.createDir(outDir, true);
-            string memory path = string.concat(
-                outDir,
-                "/root-bootstrap-payload-",
-                vm.toString(block.chainid),
-                ".json"
-            );
+            vm.createDir("deployments/es256", true);
+            string memory path = payloadPath(block.chainid, univocity);
             string memory json = string.concat(
                 "{\n",
                 '  "imutableUnivocity": "',
                 vm.toString(univocity),
                 '",\n',
                 '  "authorityLogId": "',
-                vm.toString(AUTHORITY_LOG_ID),
+                vm.toString(rootLogId),
                 '",\n',
                 '  "protectedHeader": "',
-                vm.toString(PROTECTED_HEADER),
+                vm.toString(LibRootBootstrap.ES256_PROTECTED_HEADER),
                 '",\n',
                 '  "sigStructSha256": "',
-                vm.toString(sha256(sigStruct)),
+                vm.toString(sigStructSha256),
                 '",\n',
                 '  "grantData": "',
                 vm.toString(abi.encodePacked(es256X, es256Y)),
@@ -128,12 +60,53 @@ contract BuildEs256RootBootstrap is Script {
         }
     }
 
-    function _toAcc(bytes32 peak)
-        internal
+    /// @notice The unsigned root bootstrap for an ES256 instance.
+    /// @param rootLogId The root authority log id; reverts
+    ///    RootLogIdNotCanonical unless its high 16 bytes are zero.
+    /// @param es256X P-256 public key x, as the instance was deployed with.
+    /// @param es256Y P-256 public key y.
+    /// @return grant The root grant.
+    /// @return receipt The consistency receipt, with an empty signature.
+    /// @return sigStructSha256 The digest the bootstrap key signs (ES256).
+    /// @return calldataUnsigned publishCheckpoint calldata carrying the
+    ///    unsigned receipt.
+    function buildBootstrapPayload(
+        bytes32 rootLogId,
+        bytes32 es256X,
+        bytes32 es256Y
+    )
+        public
         pure
-        returns (bytes32[] memory accMem)
+        returns (
+            PublishGrant memory grant,
+            ConsistencyReceipt memory receipt,
+            bytes32 sigStructSha256,
+            bytes memory calldataUnsigned
+        )
     {
-        accMem = new bytes32[](1);
-        accMem[0] = peak;
+        bytes memory sigStructure;
+        (grant, receipt, sigStructure) = LibRootBootstrap.build(
+            rootLogId,
+            abi.encodePacked(es256X, es256Y),
+            LibRootBootstrap.ES256_PROTECTED_HEADER
+        );
+        sigStructSha256 = sha256(sigStructure);
+        calldataUnsigned = LibRootBootstrap.publishCalldata(receipt, grant);
+    }
+
+    /// @notice Where WRITE_ES256_BOOTSTRAP writes the payload: per chain
+    ///    and per instance.
+    function payloadPath(uint256 chainId, address univocity)
+        public
+        pure
+        returns (string memory)
+    {
+        return string.concat(
+            "deployments/es256/root-bootstrap-payload-",
+            vm.toString(chainId),
+            "-",
+            vm.toString(univocity),
+            ".json"
+        );
     }
 }

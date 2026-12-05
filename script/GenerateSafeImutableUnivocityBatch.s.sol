@@ -58,15 +58,7 @@ contract GenerateSafeImutableUnivocityBatch is Script {
         );
 
         string memory outputPath = vm.envOr(
-            "SAFE_BATCH_OUTPUT",
-            string.concat(
-                DEFAULT_OUTPUT_DIR,
-                "/imutable-univocity-",
-                vm.toString(chainId),
-                "-safe-",
-                vm.toString(safe),
-                ".json"
-            )
+            "SAFE_BATCH_OUTPUT", defaultOutputPath(chainId, predicted, safe)
         );
 
         console.log("Safe address:", safe);
@@ -84,6 +76,27 @@ contract GenerateSafeImutableUnivocityBatch is Script {
             vm.writeFile(outputPath, batch);
             console.log("Wrote Safe batch JSON:", outputPath);
         }
+    }
+
+    /// @notice Where WRITE_SAFE_BATCH writes unless SAFE_BATCH_OUTPUT is
+    ///    set: per chain, per instance (its predicted address) and per Safe,
+    ///    so a run never replaces another instance's record, such as the
+    ///    committed -00 batch beside it.
+    function defaultOutputPath(uint256 chainId, address instance, address safe)
+        public
+        pure
+        returns (string memory)
+    {
+        return string.concat(
+            DEFAULT_OUTPUT_DIR,
+            "/imutable-univocity-",
+            vm.toString(chainId),
+            "-",
+            vm.toString(instance),
+            "-safe-",
+            vm.toString(safe),
+            ".json"
+        );
     }
 
     function _rootBootstrapCallData()

@@ -2,7 +2,12 @@
 
 Safe: `0x1528b86ff561f617602356efdbD05908a07AA788`
 
-## Current deployment (KS256 delegation bytecode)
+## -00 deployment (KS256 delegation bytecode)
+
+This instance runs the MMR profile -00 contracts, and stays for -00 logs.
+Its root log id, `keccak256("authority-log")`, has a non-zero high half,
+which the -01 contracts refuse (`GrantLogIdNotCanonical`, protocol
+ADR-0076), so a -01 instance takes a new root log id.
 
 | Field | Value |
 |-------|-------|
@@ -31,11 +36,51 @@ Safe: `0x1528b86ff561f617602356efdbD05908a07AA788`
      Optional env: `SAFE_TX_HASH` (defaults to deploy tx), `SAFE_TX_SOURCE=batch`
      (rebuild from batch instead of TX service), `DRY_RUN=1` (simulate only),
      `CONFIRM_ONLY=1` (post signature to TX service without executing).
-2. **Bootstrap** — after deploy confirms on-chain, propose with `scripts/propose_safe_batch.py`, then execute **SignMessageLib** (delegatecall) then **publishCheckpoint** in nonce order.
+2. **Bootstrap** — after deploy confirms on-chain, build the batch for the
+   instance, then propose it with `scripts/propose_safe_batch.py`, and
+   execute **SignMessageLib** (delegatecall) then **publishCheckpoint** in
+   nonce order:
 
-Do not propose bootstrap until `cast code 0x7A4E8ad88D6Df29FEBEc0d546d148Ed4bea8Cb94` is non-empty.
+   ```bash
+   cd univocity
+   export IMUTABLE_UNIVOCITY_ADDRESS=0x…   # the deployed instance
+   export ROOT_LOG_ID=0x…                  # see Root log id
+   WRITE_SAFE_BATCH=true forge script \
+     script/BuildSafeRootBootstrap.s.sol:BuildSafeRootBootstrap --chain-id 84532
+   SAFE_BATCH_JSON=deployments/safe/imutable-univocity-bootstrap-84532-<instance>-safe-0x1528….json \
+     doppler run --project univocity --config dev -- python3 scripts/propose_safe_batch.py
+   ```
+
+   `SAFE_BATCH_JSON` has no default. To rehearse the batch on a fork
+   first, run `test/checkpoints/SafeRootBootstrapFork.t.sol` with
+   `RPC_URL`, `SAFE_OWNER_PRIVATE_KEY`, `IMUTABLE_UNIVOCITY_ADDRESS` and
+   `ROOT_LOG_ID` set.
+
+Do not propose bootstrap until `cast code <instance>` is non-empty.
+
+## Root log id
+
+`BuildSafeRootBootstrap` reads the root log id from `ROOT_LOG_ID`: 32-byte
+hex, a UUID in the low 16 bytes, left-padded with zeros. There is no
+default, and it refuses an id whose high 16 bytes are not zero
+(`RootLogIdNotCanonical`) before building anything. The receipt hash the
+Safe approves depends on the root grant (the log id and the Safe) and the
+protected header, not on the instance address.
 
 ## Artifacts
+
+The builders write one file per instance; the name carries the instance
+address, so a run never replaces another instance's record:
+
+- `imutable-univocity-<chainId>-<instance>-safe-<safe>.json` — CREATE2
+  deploy batch (`GenerateSafeImutableUnivocityBatch`)
+- `imutable-univocity-bootstrap-<chainId>-<instance>-safe-<safe>.json` —
+  root auth bootstrap, 2 txs (`BuildSafeRootBootstrap`)
+- `root-bootstrap-payload-<chainId>-<instance>.json` — calldata / receipt
+  hash reference (`BuildSafeRootBootstrap`)
+
+The -00 records, kept as they are and never reused (the payload's
+`publishCheckpoint` selector, `0x87ce4c61`, is not the current one):
 
 - `imutable-univocity-84532-safe-0x1528….json` — CREATE2 deploy batch
 - `imutable-univocity-bootstrap-84532-safe-0x1528….json` — root auth bootstrap (2 txs)
