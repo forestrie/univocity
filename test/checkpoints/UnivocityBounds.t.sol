@@ -27,7 +27,7 @@ contract UnivocityBoundsTest is UnivocityTestHelper {
     {
         ImutableUnivocity fresh =
             new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
-        bytes32 logId = keccak256("other-target");
+        bytes32 logId = bytes32(uint256(keccak256("other-target")) >> 128);
         PublishGrant memory g0 = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,

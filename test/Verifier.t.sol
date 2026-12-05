@@ -124,7 +124,7 @@ contract VerifierTest is Test {
     }
 
     function test_verifyGrantInclusion_singlePeak_returnsTrue() public {
-        bytes32 logId = keccak256("grant.log");
+        bytes32 logId = bytes32(uint256(keccak256("grant.log")) >> 128);
         PublishGrant memory g = PublishGrant({
             logId: logId,
             grant: 1,
@@ -147,7 +147,7 @@ contract VerifierTest is Test {
     }
 
     function test_verifyGrantInclusion_wrongGrant_returnsFalse() public {
-        bytes32 logId = keccak256("grant.log");
+        bytes32 logId = bytes32(uint256(keccak256("grant.log")) >> 128);
         PublishGrant memory g = PublishGrant({
             logId: logId,
             grant: 1,

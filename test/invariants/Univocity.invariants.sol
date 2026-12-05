@@ -36,7 +36,7 @@ contract UnivocityHandler is Test {
     constructor() {
         bootstrap = address(0xB007);
         ks256Signer = vm.addr(SIGNER_PK);
-        rootLogId = keccak256("authority");
+        rootLogId = bytes32(uint256(keccak256("authority")) >> 128);
         vm.prank(bootstrap);
         univocity =
             new ImutableUnivocity(ALG_KS256, abi.encodePacked(ks256Signer));

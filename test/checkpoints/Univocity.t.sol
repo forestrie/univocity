@@ -127,7 +127,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     ///    the index 2^64 - 1, whose leaf cannot be built at all.
     function test_childGrant_pathPastBound_revertsPathTooLong() public {
         PublishGrant memory g = _publishGrant(
-            keccak256("bounded-child"),
+            bytes32(uint256(keccak256("bounded-child")) >> 128),
             GRANT_DATA,
             GC_DATA_LOG,
             0,
@@ -202,7 +202,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     function test_hierarchy_createChildAuthority_setsConfig() public {
         ImutableUnivocity fresh =
             new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
-        bytes32 childId = keccak256("child-authority");
+        bytes32 childId = bytes32(uint256(keccak256("child-authority")) >> 128);
         PublishGrant memory g0 = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -322,7 +322,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
         // first leaf != leafCommitment(IDTIMESTAMP_AUTH, g) => inclusion fails.
         ImutableUnivocity fresh =
             new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
-        bytes32 otherLogId = keccak256("other-log");
+        bytes32 otherLogId = bytes32(uint256(keccak256("other-log")) >> 128);
         PublishGrant memory gAuthority = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -649,7 +649,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     function test_publishCheckpoint_revertsWhenReceiptTargetsDifferentLog()
         public
     {
-        bytes32 otherLogId = keccak256("other-log");
+        bytes32 otherLogId = bytes32(uint256(keccak256("other-log")) >> 128);
         PublishGrant memory g = _publishGrant(
             otherLogId,
             GRANT_DATA,
@@ -694,7 +694,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     function test_rule3_firstCheckpointToNewLog_revertsWithoutOwnerLogId()
         public
     {
-        bytes32 newLogId = keccak256("new-data-log");
+        bytes32 newLogId = bytes32(uint256(keccak256("new-data-log")) >> 128);
         PublishGrant memory g = _publishGrant(
             newLogId,
             GRANT_ROOT,

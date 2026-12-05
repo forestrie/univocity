@@ -59,12 +59,12 @@ contract GrantInclusionGasTest is Test {
     function setUp() public {
         h = new GrantInclusionGasHarness();
         grant = PublishGrant({
-            logId: keccak256("child"),
+            logId: bytes32(uint256(keccak256("child")) >> 128),
             grant: 7,
             request: 2,
             maxHeight: 0,
             minGrowth: 0,
-            ownerLogId: keccak256("owner"),
+            ownerLogId: bytes32(uint256(keccak256("owner")) >> 128),
             grantData: abi.encodePacked(keccak256("x"), keccak256("y"))
         });
         // forge-lint: disable-next-line(unsafe-typecast)

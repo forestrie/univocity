@@ -106,11 +106,12 @@ contract CheckpointFlowTest is Test, IUnivocityEvents {
         0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80;
     address internal ks256Signer;
     bytes32 internal rootLogId;
-    bytes32 internal constant TARGET_LOG = keccak256("target-log");
+    bytes32 internal constant TARGET_LOG =
+        bytes32(uint256(keccak256("target-log")) >> 128);
 
     function setUp() public {
         ks256Signer = vm.addr(SIGNER_PK);
-        rootLogId = keccak256("authority");
+        rootLogId = bytes32(uint256(keccak256("authority")) >> 128);
         includedRootHarness = new IncludedRootHarness();
         commitmentHarness = new ConsistencyCommitmentHarness();
         receiptHarness = new MultiSealReceiptHarness();

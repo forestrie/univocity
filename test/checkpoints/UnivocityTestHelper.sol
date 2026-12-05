@@ -262,8 +262,10 @@ abstract contract UnivocityTestHelper is Test {
     address internal constant BOOTSTRAP = address(0xB007);
     uint256 internal constant SIGNER_PK = 1;
     address internal KS256_SIGNER;
-    bytes32 internal constant AUTHORITY_LOG_ID = keccak256("authority-log");
-    bytes32 internal constant TEST_LOG_ID = keccak256("test-log");
+    bytes32 internal constant AUTHORITY_LOG_ID =
+        bytes32(uint256(keccak256("authority-log")) >> 128);
+    bytes32 internal constant TEST_LOG_ID =
+        bytes32(uint256(keccak256("test-log")) >> 128);
     bytes8 internal constant IDTIMESTAMP_AUTH = bytes8(0);
     bytes8 internal constant IDTIMESTAMP_TEST = bytes8(uint64(1));
 

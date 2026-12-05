@@ -163,7 +163,7 @@ contract UnivocityExtendTest is UnivocityTestHelper {
     function test_twoCheckpoints_differentIdtimestamps_bothSucceed() public {
         ImutableUnivocity fresh =
             new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
-        bytes32 logId = keccak256("multi-idts");
+        bytes32 logId = bytes32(uint256(keccak256("multi-idts")) >> 128);
         bytes8 idt0 = bytes8(0);
         bytes8 idt1 = bytes8(uint64(1));
         PublishGrant memory g0 = _publishGrant(

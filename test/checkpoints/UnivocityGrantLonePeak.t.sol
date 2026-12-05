@@ -31,7 +31,8 @@ import {
 import {IUnivocityErrors} from "@univocity/interfaces/IUnivocityErrors.sol";
 
 contract UnivocityGrantLonePeakTest is UnivocityTestHelper {
-    bytes32 internal constant CHILD_LOG_ID = keccak256("child-data-log");
+    bytes32 internal constant CHILD_LOG_ID =
+        bytes32(uint256(keccak256("child-data-log")) >> 128);
     bytes8 internal constant IDTIMESTAMP_CHILD = bytes8(uint64(2));
 
     /// @notice Second leaf of the owner log; filler, never a grant.

@@ -173,7 +173,7 @@ contract UnivocityGrantRequirementsTest is UnivocityTestHelper {
     ///    GrantRequirement(GF_CREATE | GC_AUTH_LOG | GC_DATA_LOG). GrantData
     ///    must be signer key so signature verification runs before grant check.
     function test_newLogGrant_GF_CREATE_required_reverts() public {
-        bytes32 newLogId = keccak256("new-data-log");
+        bytes32 newLogId = bytes32(uint256(keccak256("new-data-log")) >> 128);
         PublishGrant memory gNoCreate = _publishGrant(
             newLogId,
             GF_EXTEND | GF_DATA,
