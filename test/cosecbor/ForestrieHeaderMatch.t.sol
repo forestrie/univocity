@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {
+    IntegerOutOfRange,
     UnsupportedVds,
     readForestrieHeader,
     readReceiptHeader
@@ -185,5 +186,23 @@ contract ForestrieHeaderMatchTest is Test {
         _assertAgrees(header);
         _assertAgrees(abi.encodePacked(hex"a301", header));
         _assertAgrees(abi.encodePacked(hex"a401260f", header));
+    }
+
+    /// @notice An alg with an 8-byte head is declined by the fast path,
+    ///    which keeps the int64 it writes clean, and the walk reverts
+    ///    IntegerOutOfRange: -2^64 + 6 is not an int64.
+    function test_eightByteAlgHead_declinedAndWalkReverts() public {
+        bytes memory header = hex"a3011bfffffffffffffff919018b033a0001018c08";
+        (bool hit,,) = h.matched(header);
+        assertFalse(hit, "fast path declines");
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IntegerOutOfRange.selector, uint64(type(uint64).max - 6)
+            )
+        );
+        h.walked(header);
+        // The same head, shortest form: the fast path takes it.
+        (hit,,) = h.matched(hex"a30126" hex"19018b033a0001018c08");
+        assertTrue(hit, "a one-byte alg is a hit");
     }
 }

@@ -768,7 +768,11 @@ function readForestrieHeader(bytes memory header)
         let c := byte(2, w)
         let info := and(c, 0x1f)
         // a3 01 or a4 01, then alg: major type 0 or 1, additional
-        // information below 27. With a4, label 15 must follow.
+        // information below 27. With a4, label 15 must follow. The
+        // bound on info is what keeps `alg` a clean int64: arg is below
+        // 2^32, so arg and not(arg) fit. An 8-byte head (info 27) could
+        // write a value outside int64 into a narrow type, so it is
+        // declined here and the walk reverts IntegerOutOfRange.
         if and(
             or(eq(shr(240, w), 0xa301), eq(shr(240, w), 0xa401)),
             and(lt(c, 0x40), lt(info, 27))
