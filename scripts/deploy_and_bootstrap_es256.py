@@ -16,6 +16,16 @@ from es256_common import mnemonic_uuid_from_address  # noqa: E402
 
 def main() -> int:
     env = os.environ.copy()
+    # The root log id is derived from the address the deploy creates, so
+    # no value set beforehand can be right. Refuse before funding a deploy
+    # the bootstrap step would then reject.
+    if env.get("ROOT_LOG_ID"):
+        print(
+            "ROOT_LOG_ID is set: the root log id is derived from the "
+            "deployed address, so unset it for the one-step deploy",
+            file=sys.stderr,
+        )
+        return 2
     deploy = subprocess.run(
         [sys.executable, str(ROOT / "scripts/deploy_imutable_es256.py")],
         env=env,

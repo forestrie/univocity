@@ -28,9 +28,11 @@ derivation (`RootLogIdNotDerived`).
 
 ```bash
 cd univocity
-export ROOT_LOG_ID=0x00000000000000000000000000000000…   # the root log id
 doppler run --project univocity --config dev -- task deploy:imutable:es256
 ```
+
+The root log id is derived from the deployed address, so the task needs no
+`ROOT_LOG_ID` and refuses to start if one is set.
 
 Or step-by-step:
 
