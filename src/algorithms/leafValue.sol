@@ -22,12 +22,49 @@ function leafValue(uint64 mmrIndex, bytes8 idtimestamp, bytes32 entryDigest)
     pure
     returns (bytes32)
 {
-    return sha256(
-        abi.encodePacked(
-            bytes1(0x00),
-            mmrIndex + 1,
-            sha256(abi.encodePacked(bytes1(0x01), idtimestamp)),
-            entryDigest
-        )
-    );
+    return _asPure(_leafValue)(mmrIndex, idtimestamp, entryDigest);
+}
+
+/// @notice leafValue's two hashes. Each preimage is written past the free
+///    memory pointer, without moving it, and handed to the SHA-256
+///    precompile (address 2), so a leaf allocates nothing.
+/// @dev view only because the compiler counts any staticcall from
+///    assembly as a state read; the precompile reads no state. The index
+///    2^64 - 1 reverts Panic(0x11), as the checked mmrIndex + 1 did.
+function _leafValue(uint64 mmrIndex, bytes8 idtimestamp, bytes32 entryDigest)
+    view
+    returns (bytes32 leaf)
+{
+    assembly ("memory-safe") {
+        let pos := add(and(mmrIndex, 0xffffffffffffffff), 1)
+        if shr(64, pos) {
+            mstore(0, shl(224, 0x4e487b71))
+            mstore(4, 0x11)
+            revert(0, 0x24)
+        }
+        let m := mload(0x40)
+        // ts-leaf-data: 0x01 ‖ idtimestamp, 9 bytes.
+        mstore(m, or(shl(248, 1), shr(8, and(idtimestamp, shl(192, not(0))))))
+        if iszero(staticcall(gas(), 0x02, m, 9, 0x00, 0x20)) {
+            revert(0, 0)
+        }
+        // 0x00 ‖ be8(mmrIndex + 1) ‖ sha256(ts-leaf-data) ‖ entryDigest.
+        mstore(m, shl(184, pos))
+        mstore(add(m, 9), mload(0x00))
+        mstore(add(m, 41), entryDigest)
+        if iszero(staticcall(gas(), 0x02, m, 73, 0x00, 0x20)) {
+            revert(0, 0)
+        }
+        leaf := mload(0x00)
+    }
+}
+
+/// @notice _leafValue as the pure function it is (see its @dev).
+function _asPure(function(uint64, bytes8, bytes32) view returns (bytes32) f)
+    pure
+    returns (function(uint64, bytes8, bytes32) pure returns (bytes32) g)
+{
+    assembly ("memory-safe") {
+        g := f
+    }
 }
