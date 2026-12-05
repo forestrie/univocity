@@ -12,6 +12,7 @@ import {
     LABEL_ALG,
     LABEL_CRIT,
     LABEL_VDS,
+    LABEL_TREE_SIZE_2,
     VDS_MMR_SHA256
 } from "@univocity/cosecbor/constants.sol";
 import {P256} from "@openzeppelin/contracts/utils/cryptography/P256.sol";
@@ -658,7 +659,9 @@ function extractAlgorithm(bytes memory protectedHeader)
 ///    and the value under `label`, whatever the width of its head; a
 ///    value that is not an unsigned integer reverts UnexpectedMajorType.
 ///    A missing `label` is reported through `found` and the caller
-///    decides.
+///    decides. Forestrie's own header, for tree-size-2, is matched first
+///    (readForestrieHeader): it reads to the same values, so only the
+///    gas differs.
 /// @return found Whether `label` is present.
 /// @return alg The algorithm under label 1.
 /// @return value The unsigned integer under `label`, 0 when not found.
@@ -666,6 +669,20 @@ function extractAlgorithmAndUintLabel(
     bytes memory protectedHeader,
     int64 label
 ) pure returns (bool found, int64 alg, uint64 value) {
+    if (label == LABEL_TREE_SIZE_2) {
+        (found, alg, value) = readForestrieHeader(protectedHeader);
+    }
+    if (!found) {
+        (found, alg, value) = readReceiptHeader(protectedHeader, label);
+    }
+}
+
+/// @notice extractAlgorithmAndUintLabel for any header: one walk, then
+///    the reads in the reference's order.
+function readReceiptHeader(bytes memory protectedHeader, int64 label)
+    pure
+    returns (bool found, int64 alg, uint64 value)
+{
     uint256 len = protectedHeader.length;
     (uint256 algAt, uint256 critAt, uint256 vdsAt, uint256 labelAt) =
         walkProtectedHeader(protectedHeader, label);
@@ -690,6 +707,62 @@ function extractAlgorithmAndUintLabel(
         // An unsigned integer's argument is at most 8 bytes.
         // forge-lint: disable-next-line(unsafe-typecast)
         value = uint64(arg);
+    }
+}
+
+/// @notice The header every Forestrie receipt carries, read without the
+///    walk: {1: alg, 395: 3, -65933: tree-size-2}, the shape ADR-0075 D4
+///    keeps (ES256 at size 8 is a3012619018b033a0001018c08). `hit` is
+///    false for any other header, which the caller then walks.
+/// @dev A hit is a header the walk accepts with these values and no
+///    revert: a definite map of three in shortest form, its labels the
+///    shortest encodings of 1, 395 and -65933 in bytewise order, and the
+///    map filling the header. alg is an integer whose head carries at
+///    most 4 bytes, so it is within int64 whatever its form (ADR-0075 D3
+///    reads it by value); vds is the one byte 03; tree-size-2 is an
+///    unsigned integer of any head width. Every byte the match reads is
+///    within the header: the end it computes must equal the header's.
+/// @return hit Whether the header has this shape.
+/// @return alg The algorithm under label 1, when it does.
+/// @return size The unsigned integer under tree-size-2, when it does.
+function readForestrieHeader(bytes memory header)
+    pure
+    returns (bool hit, int64 alg, uint64 size)
+{
+    assembly ("memory-safe") {
+        let p := add(header, 0x20)
+        let w := mload(p)
+        let c := byte(2, w)
+        let info := and(c, 0x1f)
+        // a3 01, then alg: major type 0 or 1, additional information
+        // below 27.
+        if and(eq(shr(240, w), 0xa301), and(lt(c, 0x40), lt(info, 27))) {
+            let width := 0
+            let arg := info
+            if gt(info, 23) {
+                width := shl(sub(info, 24), 1)
+                arg := shr(sub(256, shl(3, width)), shl(24, w))
+            }
+            // 19 01 8b 03 (vds 3), 3a 00 01 01 8c (tree-size-2), then
+            // an unsigned integer head that ends the header.
+            let q := add(add(p, 3), width)
+            let r := mload(q)
+            let s := byte(9, r)
+            if and(eq(shr(184, r), 0x19018b033a0001018c), lt(s, 0x1c)) {
+                let sw := 0
+                let sv := s
+                if gt(s, 23) {
+                    sw := shl(sub(s, 24), 1)
+                    sv := shr(sub(256, shl(3, sw)), shl(80, r))
+                }
+                if eq(add(add(q, 10), sw), add(p, mload(header))) {
+                    hit := 1
+                    alg := arg
+                    if gt(c, 0x1f) { alg := not(arg) }
+                    size := sv
+                }
+            }
+        }
     }
 }
 
