@@ -810,37 +810,61 @@ function readForestrieHeader(bytes memory header)
     }
 }
 
-/// @notice The CBOR byte string holding `data`, for Sig_structure.
-function encodeBstr(bytes memory data) pure returns (bytes memory) {
-    uint256 len = data.length;
-    if (len < 24) {
-        // forge-lint: disable-next-line(unsafe-typecast)
-        return abi.encodePacked(bytes1(uint8(0x40 + len)), data);
-    } else if (len < 256) {
-        // forge-lint: disable-next-line(unsafe-typecast)
-        return abi.encodePacked(hex"58", bytes1(uint8(len)), data);
-    } else if (len < 65536) {
-        // forge-lint: disable-next-line(unsafe-typecast)
-        return abi.encodePacked(hex"59", bytes2(uint16(len)), data);
-    } else {
-        // forge-lint: disable-next-line(unsafe-typecast)
-        return abi.encodePacked(hex"5a", bytes4(uint32(len)), data);
-    }
-}
-
 // ============ COSE: Sig_structure and verification ============
 
+/// @notice Sig_structure for COSE_Sign1 (RFC 9052 section 4.4):
+///    ["Signature1", protected, h'', payload], written in one allocation.
+///    Each byte string head is in shortest form for lengths below 2^32.
 function buildSigStructure(bytes memory protectedHeader, bytes memory payload)
     pure
-    returns (bytes memory)
+    returns (bytes memory s)
 {
-    return abi.encodePacked(
-        hex"84",
-        hex"6a5369676e617475726531",
-        encodeBstr(protectedHeader),
-        hex"40",
-        encodeBstr(payload)
-    );
+    assembly ("memory-safe") {
+        // A byte string head for `n` bytes at `p`; the pointer after it.
+        function bstrHead(p, n) -> q {
+            switch lt(n, 24)
+            case 1 {
+                mstore8(p, add(0x40, n))
+                q := add(p, 1)
+            }
+            default {
+                switch lt(n, 256)
+                case 1 {
+                    mstore(p, shl(240, or(0x5800, n)))
+                    q := add(p, 2)
+                }
+                default {
+                    switch lt(n, 65536)
+                    case 1 {
+                        mstore(p, shl(232, or(0x590000, n)))
+                        q := add(p, 3)
+                    }
+                    default {
+                        mstore(
+                            p,
+                            shl(216, or(0x5a00000000, and(n, 0xffffffff)))
+                        )
+                        q := add(p, 5)
+                    }
+                }
+            }
+        }
+        s := mload(0x40)
+        // 84 6a "Signature1": an array of four, then its context.
+        mstore(add(s, 0x20), shl(160, 0x846a5369676e617475726531))
+        let n := mload(protectedHeader)
+        let p := bstrHead(add(s, 0x2c), n)
+        mcopy(p, add(protectedHeader, 0x20), n)
+        p := add(p, n)
+        // external_aad, the empty byte string.
+        mstore8(p, 0x40)
+        n := mload(payload)
+        p := bstrHead(add(p, 1), n)
+        mcopy(p, add(payload, 0x20), n)
+        p := add(p, n)
+        mstore(s, sub(p, add(s, 0x20)))
+        mstore(0x40, and(add(p, 31), not(31)))
+    }
 }
 
 function verifyES256(
