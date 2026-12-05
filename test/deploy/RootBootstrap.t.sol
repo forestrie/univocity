@@ -100,6 +100,32 @@ contract RootBootstrapTest is Test {
         );
     }
 
+    /// @dev Instances whose first address byte is below, at and above
+    ///    0x80 (bit 127 of the id clear, set, set): all publish, so a
+    ///    check that refuses half of the valid ids would fail here.
+    function test_es256Bootstrap_publishesForEveryFirstAddressByteRange()
+        public
+    {
+        address[3] memory at = [
+            0x7fFFfFfFFFfFFFFfFffFfFfFfffFFfFfFffFFFFf,
+            0x8000000000000000000000000000000000000001,
+            0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF
+        ];
+        for (uint256 i = 0; i < at.length; i++) {
+            deployCodeTo(
+                "ImutableUnivocity.sol",
+                abi.encode(ALG_ES256, abi.encodePacked(es256X, es256Y)),
+                at[i]
+            );
+
+            es256Bootstrap.bootstrap(at[i], es256X, es256Y, ES256_PK);
+
+            _assertRoot(
+                ImutableUnivocity(at[i]), abi.encodePacked(es256X, es256Y)
+            );
+        }
+    }
+
     /// @dev One test, not two: setEnv is process-wide and forge runs tests
     ///    in parallel, so separate tests would race on ROOT_LOG_ID.
     function test_es256Builder_givenRootLogId_refusedUnlessDerived() public {
