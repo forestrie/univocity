@@ -18,8 +18,9 @@ import {LibRootBootstrap} from "./lib/LibRootBootstrap.sol";
 ///    unless it is the id derived from the instance address. WRITE_SAFE_BATCH=true writes
 ///    outputPaths, which name the instance, so a run never replaces the
 ///    committed -00 records beside them. The receipt hash the Safe approves
-///    depends on the root grant (log id, Safe) and the protected header,
-///    not on the instance.
+///    depends on the root log id (derived from the instance address), the
+///    Safe and the protected header: it is per instance, and fixed once
+///    the address is predicted.
 contract BuildSafeRootBootstrap is Script {
     address internal constant DEFAULT_SAFE =
         0x1528b86ff561f617602356efdbD05908a07AA788;

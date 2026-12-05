@@ -64,8 +64,9 @@ address: its first 16 bytes, left-padded with zeros to 32 (`UUID` form
 `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`, the forest's genesis log id). Each
 -01 instance has its own. If `ROOT_LOG_ID` is set, the script refuses it
 unless it equals that derivation (`RootLogIdNotDerived`). The receipt hash the
-Safe approves depends on the root grant (the log id and the Safe) and the
-protected header, not on the instance address.
+Safe approves depends on the root log id (derived from the instance
+address), the Safe and the protected header. It is per instance, and fixed
+once the address is predicted.
 
 ## Artifacts
 
