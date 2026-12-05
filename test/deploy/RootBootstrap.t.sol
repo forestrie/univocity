@@ -170,6 +170,54 @@ contract RootBootstrapTest is Test {
         harness.requireCalldataFor(b, forA);
     }
 
+    /// @dev Runs the generator itself, so a payload check dropped from its
+    ///    path, or given the wrong address, fails here. The instance is
+    ///    the one the generator's defaults predict.
+    function test_safeDeployBatch_refusesAnotherInstancesRootPayload() public {
+        address safe = 0x1528b86ff561f617602356efdbD05908a07AA788;
+        address createCall = 0x7cbB62EaA69F79e6873cD1ecB2392971036cFAa4;
+        bytes32 salt = keccak256(
+            abi.encodePacked(
+                "forestrie.eth/univocity/ImutableUnivocity/safe/", safe
+            )
+        );
+        address predicted = vm.computeCreate2Address(
+            salt,
+            keccak256(
+                abi.encodePacked(
+                    type(ImutableUnivocity).creationCode,
+                    abi.encode(ALG_KS256, abi.encodePacked(safe))
+                )
+            ),
+            createCall
+        );
+        address other = 0x7a4e8AAe6Dd0F7a0c5E5C1e64A7C1b6E9ae6B3f1;
+
+        // Its own payload is accepted.
+        vm.setEnv(
+            "ROOT_BOOTSTRAP_CALLDATA", vm.toString(_rootCalldata(predicted))
+        );
+        safeDeployBatch.run();
+
+        // Another instance's payload is refused.
+        vm.setEnv("ROOT_BOOTSTRAP_CALLDATA", vm.toString(_rootCalldata(other)));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibRootBootstrap.RootLogIdNotDerived.selector,
+                LibRootBootstrap.rootLogIdFor(other),
+                LibRootBootstrap.rootLogIdFor(predicted)
+            )
+        );
+        safeDeployBatch.run();
+
+        // A payload for another function is refused.
+        vm.setEnv("ROOT_BOOTSTRAP_CALLDATA", "0xdeadbeef00");
+        vm.expectRevert("ROOT_BOOTSTRAP_CALLDATA must call publishCheckpoint");
+        safeDeployBatch.run();
+
+        vm.setEnv("ROOT_BOOTSTRAP_CALLDATA", "");
+    }
+
     function _rootCalldata(address instance)
         internal
         view
