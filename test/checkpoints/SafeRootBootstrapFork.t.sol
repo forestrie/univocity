@@ -6,7 +6,6 @@ import {ImutableUnivocity} from "@univocity/contracts/ImutableUnivocity.sol";
 import {
     BuildSafeRootBootstrap
 } from "../../script/BuildSafeRootBootstrap.s.sol";
-import {ISignMessageLib} from "../../script/BuildSafeRootBootstrap.s.sol";
 
 interface ISafeFork {
     enum Operation {
@@ -43,12 +42,18 @@ interface ISafeFork {
     ) external payable returns (bool);
 }
 
-/// @notice Fork test: Safe DelegateCall SignMessageLib + publishCheckpoint.
+/// @notice Fork rehearsal of the -01 Safe root bootstrap: the Safe
+///    DelegateCalls SignMessageLib, then publishCheckpoint, on the fork,
+///    with the payload BuildSafeRootBootstrap builds. It names no instance:
+///    IMUTABLE_UNIVOCITY_ADDRESS is a deployed -01 KS256 instance whose
+///    bootstrap signer is the Safe and whose root is not yet set; its root
+///    log id is derived from that address, as the builder derives it.
+///    Skipped unless RPC_URL, SAFE_OWNER_PRIVATE_KEY (a 1-of-n owner) and
+///    IMUTABLE_UNIVOCITY_ADDRESS are set. The local
+///    coverage is test/deploy/RootBootstrap.t.sol.
 contract SafeRootBootstrapForkTest is Test {
     address internal constant SAFE =
         0x1528b86ff561f617602356efdbD05908a07AA788;
-    address internal constant UNIVOCITY =
-        0x611dd70B2D36c87B29878089eD8a7aDc68E4441B;
     address internal constant OWNER =
         0x242382C2B4279205Dd2C180232eF1673d5192AD7;
     address internal constant SIGN_MESSAGE_LIB =
@@ -57,19 +62,23 @@ contract SafeRootBootstrapForkTest is Test {
     function test_fork_signMessageThenPublishRootCheckpoint() public {
         string memory rpc = vm.envOr("RPC_URL", string(""));
         uint256 ownerPk = vm.envOr("SAFE_OWNER_PRIVATE_KEY", uint256(0));
-        if (bytes(rpc).length == 0 || ownerPk == 0) {
+        address univocity = vm.envOr("IMUTABLE_UNIVOCITY_ADDRESS", address(0));
+        if (bytes(rpc).length == 0 || ownerPk == 0 || univocity == address(0))
+        {
             vm.skip(true);
         }
 
         vm.createSelectFork(rpc);
 
+        ImutableUnivocity u = ImutableUnivocity(univocity);
+        assertEq(u.ks256Signer(), SAFE, "instance's signer is not the Safe");
+        assertEq(u.rootLogId(), bytes32(0), "instance already bootstrapped");
+
         BuildSafeRootBootstrap builder = new BuildSafeRootBootstrap();
         (,, bytes32 receiptHash, bytes memory publishCalldata) =
-            builder._buildBootstrapPayload(SAFE);
-
-        bytes memory signData = abi.encode(receiptHash);
-        bytes memory signMessageCalldata =
-            abi.encodeCall(ISignMessageLib.signMessage, (signData));
+            builder._buildBootstrapPayload(SAFE, univocity);
+        (, bytes memory signMessageCalldata) =
+            builder.signMessagePayload(receiptHash);
 
         assertEq(vm.addr(ownerPk), OWNER);
 
@@ -98,15 +107,17 @@ contract SafeRootBootstrapForkTest is Test {
                 ownerSig
             );
 
-        (bool ok, bytes memory ret) = UNIVOCITY.call(publishCalldata);
+        (bool ok, bytes memory ret) = univocity.call(publishCalldata);
         if (!ok) {
             emit log_bytes(ret);
         }
         assertTrue(ok, "publishCheckpoint failed");
 
-        ImutableUnivocity u = ImutableUnivocity(UNIVOCITY);
-        assertTrue(u.rootLogId() != bytes32(0));
-        assertEq(u.ks256Signer(), SAFE);
+        // The address's first 16 bytes, left-padded, built bytewise.
+        assertEq(
+            u.rootLogId(),
+            bytes32(abi.encodePacked(bytes16(0), bytes16(bytes20(univocity))))
+        );
     }
 
     function _signSafeExecTransaction(

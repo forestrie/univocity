@@ -5,6 +5,7 @@ import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 import {ALG_KS256} from "@univocity/cosecbor/constants.sol";
 import {ImutableUnivocity} from "@univocity/contracts/ImutableUnivocity.sol";
+import {LibRootBootstrap} from "./lib/LibRootBootstrap.sol";
 import {IUnivocity} from "@univocity/interfaces/IUnivocity.sol";
 
 interface ICreateCall {
@@ -34,7 +35,6 @@ contract GenerateSafeImutableUnivocityBatch is Script {
         uint256 createdAt =
             vm.envOr("SAFE_BATCH_CREATED_AT", block.timestamp * 1000);
         bytes32 salt = vm.envOr("SAFE_BATCH_SALT", _defaultSalt(safe));
-        bytes memory rootBootstrapCallData = _rootBootstrapCallData();
 
         bytes memory bootstrapKey = abi.encodePacked(safe);
         bytes memory deploymentData = abi.encodePacked(
@@ -43,6 +43,7 @@ contract GenerateSafeImutableUnivocityBatch is Script {
         );
         address predicted =
             _computeCreate2Address(createCall, salt, deploymentData);
+        bytes memory rootBootstrapCallData = _rootBootstrapCallData(predicted);
         bytes memory createData = abi.encodeCall(
             ICreateCall.performCreate2, (0, deploymentData, salt)
         );
@@ -58,15 +59,7 @@ contract GenerateSafeImutableUnivocityBatch is Script {
         );
 
         string memory outputPath = vm.envOr(
-            "SAFE_BATCH_OUTPUT",
-            string.concat(
-                DEFAULT_OUTPUT_DIR,
-                "/imutable-univocity-",
-                vm.toString(chainId),
-                "-safe-",
-                vm.toString(safe),
-                ".json"
-            )
+            "SAFE_BATCH_OUTPUT", defaultOutputPath(chainId, predicted, safe)
         );
 
         console.log("Safe address:", safe);
@@ -86,7 +79,28 @@ contract GenerateSafeImutableUnivocityBatch is Script {
         }
     }
 
-    function _rootBootstrapCallData()
+    /// @notice Where WRITE_SAFE_BATCH writes unless SAFE_BATCH_OUTPUT is
+    ///    set: per chain, per instance (its predicted address) and per Safe,
+    ///    so a run never replaces another instance's record, such as the
+    ///    committed -00 batch beside it.
+    function defaultOutputPath(uint256 chainId, address instance, address safe)
+        public
+        pure
+        returns (string memory)
+    {
+        return string.concat(
+            DEFAULT_OUTPUT_DIR,
+            "/imutable-univocity-",
+            vm.toString(chainId),
+            "-",
+            vm.toString(instance),
+            "-safe-",
+            vm.toString(safe),
+            ".json"
+        );
+    }
+
+    function _rootBootstrapCallData(address predicted)
         internal
         view
         returns (bytes memory callData)
@@ -112,6 +126,8 @@ contract GenerateSafeImutableUnivocityBatch is Script {
         if (bytes4(callData) != IUnivocity.publishCheckpoint.selector) {
             revert("ROOT_BOOTSTRAP_CALLDATA must call publishCheckpoint");
         }
+        // The payload's grant must name this instance's own root log id.
+        LibRootBootstrap.requireCalldataFor(predicted, callData);
     }
 
     function _defaultSalt(address safe) internal pure returns (bytes32) {

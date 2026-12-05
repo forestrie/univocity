@@ -9,6 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from required_env import require_env
+
 from eth_account import Account
 from eth_utils import to_checksum_address
 from safe_eth.eth import EthereumClient, TxSpeed
@@ -18,7 +20,6 @@ from safe_eth.safe.api.base_api import SafeAPIException
 
 from safe_propose_common import (
     CHAIN_ID,
-    ROOT,
     assert_safe_deployed,
     dashboard_url,
     fetch_safe_nonce,
@@ -28,16 +29,6 @@ from safe_propose_common import (
     safe_tx_from_builder_entry,
     transaction_service_api,
 )
-
-DEFAULT_DEPLOY_BATCH = (
-    ROOT
-    / "deployments/safe"
-    / "imutable-univocity-84532-safe-0x1528b86ff561f617602356efdbD05908a07AA788.json"
-)
-DEFAULT_DEPLOY_SAFE_TX_HASH = (
-    "0xe7b4e2223bd8fdc1e20bcc151e111350b11ad8ef30e52ef6581f9987b572b1d4"
-)
-
 
 def require_rpc_and_private_key() -> tuple[str, str]:
     rpc = os.environ.get("RPC_URL")
@@ -121,11 +112,19 @@ def resolve_safe_tx(
     safe_version: str,
 ):
     safe_tx_hash = normalize_tx_hash(
-        os.environ.get("SAFE_TX_HASH", DEFAULT_DEPLOY_SAFE_TX_HASH)
+        require_env(
+            "SAFE_TX_HASH",
+            "the safeTxHash of the proposed transaction to execute",
+        )
     )
-    batch_path = Path(os.environ.get("SAFE_BATCH_JSON", DEFAULT_DEPLOY_BATCH))
 
     if os.environ.get("SAFE_TX_SOURCE", "service").lower() == "batch":
+        batch_path = Path(
+            require_env(
+                "SAFE_BATCH_JSON",
+                "the batch file to rebuild the transaction from",
+            )
+        )
         if "SAFE_NONCE" in os.environ:
             safe_nonce = int(os.environ["SAFE_NONCE"])
         else:

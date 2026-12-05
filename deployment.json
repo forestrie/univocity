@@ -20,6 +20,11 @@
       "salt": "univocity/UnivocityVerifierFactory/0",
       "address": "0x69B8cE283Eb5c676c6454fbA5631cAd934e849f9",
       "verifierInitCodeHash": "0x79f68a17cd0c2ba3e28586b92f4f61929af5c09f623de1aa7f261a318b76c459"
+    },
+    "publishedEnforcer": {
+      "status": "Deployed on no chain. script/DeployPublishedEnforcer.s.sol deploys it, one per chain, bound to factory, which must be univocityVerifierFactory.address; record each chain's address under deployments",
+      "factory": "0x69B8cE283Eb5c676c6454fbA5631cAd934e849f9",
+      "deployments": {}
     }
   },
   "environments": {

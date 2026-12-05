@@ -43,6 +43,8 @@ def main() -> int:
     env["ES256_PRIVATE_KEY"] = es256_pk
     env["PRIVATE_KEY"] = gas_pk
 
+    # The forge script derives the root log id from the address, and refuses
+    # a ROOT_LOG_ID in the environment that is not that id.
     print(f"Bootstrapping {univocity} (gas payer {gas_addr})")
     proc = subprocess.run(
         [

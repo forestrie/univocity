@@ -130,6 +130,19 @@ tasks:
           | grep -E '(Predicted proxy address|already deployed at):' \
           | grep -oE '0x[a-fA-F0-9]{40}' | head -1
 
+  published-enforcer:
+    desc: >-
+      Deploy this chain's PublishedEnforcer, bound to the verifier factory
+      deployment.json records (BROADCASTS; DEPLOY_KEY pays). Refuses unless
+      that factory is deployed and no enforcer is recorded for the chain.
+      Run under doppler run --project univocity --config dev.
+    cmds:
+      - |
+        set -euo pipefail
+        forge script script/DeployPublishedEnforcer.s.sol:DeployPublishedEnforcer \
+          --rpc-url "$RPC_URL" \
+          --broadcast
+
   imutable:es256:
     desc: Deploy ImutableUnivocity (ES256 bootstrap) and bootstrap root authority log.
     cmds:

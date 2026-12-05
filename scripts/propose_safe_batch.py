@@ -11,11 +11,12 @@ from eth_utils import to_checksum_address
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from required_env import require_env
+
 from safe_eth.eth import EthereumClient
 
 from safe_propose_common import (
     CHAIN_ID,
-    ROOT,
     assert_immutable_univocity_deployed,
     assert_safe_deployed,
     fetch_safe_nonce,
@@ -29,16 +30,15 @@ from safe_propose_common import (
     validate_bootstrap_batch,
 )
 
-DEFAULT_BATCH = (
-    ROOT
-    / "deployments/safe"
-    / "imutable-univocity-bootstrap-84532-safe-0x1528b86ff561f617602356efdbD05908a07AA788.json"
-)
-
-
 def main() -> int:
     rpc, pk = require_rpc_and_deploy_key()
-    batch_path = Path(os.environ.get("SAFE_BATCH_JSON", DEFAULT_BATCH))
+    # No default: the committed -00 batch is a record, never re-proposed.
+    batch_path = Path(
+        require_env(
+            "SAFE_BATCH_JSON",
+            "the bootstrap batch BuildSafeRootBootstrap wrote for the instance",
+        )
+    )
     batch = load_batch(batch_path)
     validate_bootstrap_batch(batch)
 
