@@ -121,6 +121,29 @@ function readHead(bytes memory data, uint256 off, uint256 len)
     }
 }
 
+/// @notice The major type and argument of a value the walk has already
+///    stepped over, at `off` of `data`: as readHead returns them, without
+///    its bounds and form checks, which a stepped-over value has passed.
+///    An indefinite length comes back with argument 0, as from readHead.
+function valueHead(bytes memory data, uint256 off)
+    pure
+    returns (uint256 major, uint256 arg)
+{
+    assembly ("memory-safe") {
+        let w := mload(add(add(data, 0x20), off))
+        major := shr(253, w)
+        arg := and(shr(248, w), 0x1f)
+        if gt(arg, 23) {
+            let info := arg
+            arg := 0
+            if lt(info, 28) {
+                let width := shl(sub(info, 24), 1)
+                arg := shr(sub(256, shl(3, width)), shl(8, w))
+            }
+        }
+    }
+}
+
 /// @notice readHead for the heads the header's own structure carries,
 ///    its map's and its labels' (ADR-0075 D2): definite and in shortest
 ///    form (RFC 8949 section 4.2.1), else InvalidCoseCborStructure.
@@ -567,13 +590,14 @@ function checkLabelOrder(
 /// @notice The integer under alg, read by value: ClaimNotFound(1) when
 ///    absent, UnexpectedMajorType when not an integer (-7.0 as a float is
 ///    not ES256), IntegerOutOfRange beyond int64.
+/// @dev algAt is the offset of a value the walk stepped over (valueHead).
 function readAlgorithm(bytes memory header, uint256 algAt)
     pure
     returns (int64)
 {
     unchecked {
         if (algAt == 0) revert ClaimNotFound(LABEL_ALG);
-        (uint256 major,, uint256 arg,) = readHead(header, algAt, header.length);
+        (uint256 major, uint256 arg) = valueHead(header, algAt);
         if (major != MAJOR_TYPE_UINT && major != MAJOR_TYPE_NEGINT) {
             // forge-lint: disable-next-line(unsafe-typecast)
             revert UnexpectedMajorType(uint8(major), MAJOR_TYPE_UINT);
@@ -683,11 +707,10 @@ function readReceiptHeader(bytes memory protectedHeader, int64 label)
     pure
     returns (bool found, int64 alg, uint64 value)
 {
-    uint256 len = protectedHeader.length;
     (uint256 algAt, uint256 critAt, uint256 vdsAt, uint256 labelAt) =
         walkProtectedHeader(protectedHeader, label);
     if (vdsAt == 0) revert UnsupportedVds();
-    (uint256 major,, uint256 arg,) = readHead(protectedHeader, vdsAt, len);
+    (uint256 major, uint256 arg) = valueHead(protectedHeader, vdsAt);
     if (major != MAJOR_TYPE_UINT || arg != VDS_MMR_SHA256) {
         revert UnsupportedVds();
     }
@@ -699,7 +722,7 @@ function readReceiptHeader(bytes memory protectedHeader, int64 label)
     alg = readAlgorithm(protectedHeader, algAt);
     if (labelAt != 0) {
         found = true;
-        (major,, arg,) = readHead(protectedHeader, labelAt, len);
+        (major, arg) = valueHead(protectedHeader, labelAt);
         if (major != MAJOR_TYPE_UINT) {
             // forge-lint: disable-next-line(unsafe-typecast)
             revert UnexpectedMajorType(uint8(major), MAJOR_TYPE_UINT);
