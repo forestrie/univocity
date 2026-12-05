@@ -109,6 +109,9 @@ UUID is the low half. The contract refuses any other value with
 never begins `d2 84`, as a statement's data-hash input does (protocol
 ADR-0076, amending ADR-0072 D3).
 
+The error has no stable reasonCode in the revert-code registry yet. The
+protocol reason it maps to is `grant_payload_mismatch` (ADR-0076).
+
 The root log (or off-chain authority) is responsible for adding the
 corresponding leaf to the owner’s log before any submitter can use the
 grant.
@@ -171,7 +174,6 @@ reasonCode → encoding.
 | 4 | MaxHeightExceeded | size &gt; maxHeight (when maxHeight != 0). |
 | 5 | ConsistencyReceiptSignatureInvalid | Consistency receipt signature verification failed. |
 | 6 | (delegation / key errors) | DelegationSignatureInvalid, LogRootKeyNotSet, etc. |
-| 7 | GrantLogIdNotCanonical | Grant logId or ownerLogId has a non-zero byte in its high 16 bytes (protocol ADR-0076). |
 | … | (others) | Add further authorization-related errors as needed; keep 0 reserved. |
 
 Tooling can decode the revert data (selector + args) and match to this
