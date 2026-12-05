@@ -34,7 +34,8 @@ abstract contract AnchoredLogFixture is Test {
 
     uint256 internal constant LOG_SIGNER_PK =
         0x5eed000000000000000000000000000000000000000000000000000000000001;
-    bytes32 internal constant AUTHORITY_LOG = keccak256("delegator-log");
+    bytes32 internal constant AUTHORITY_LOG =
+        bytes32(uint256(keccak256("delegator-log")) >> 128);
     bytes8 internal constant GRANT_IDTIMESTAMP = bytes8(0);
 
     /// @notice Where each statement landed.
@@ -92,7 +93,7 @@ abstract contract AnchoredLogFixture is Test {
     }
 
     function _grantLeaf(PublishGrant memory g) private pure returns (bytes32) {
-        return LibLeafEncoding.leafCommitment(GRANT_IDTIMESTAMP, g);
+        return LibLeafEncoding.leafCommitment(0, GRANT_IDTIMESTAMP, g);
     }
 
     function _bootstrapReceipt(bytes32[] memory acc, uint256 size)

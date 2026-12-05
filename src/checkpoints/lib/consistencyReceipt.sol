@@ -15,10 +15,11 @@ import {
 ///    state for the first, the previous proof's output thereafter. The
 ///    declared base of each proof must be the size of that accumulator, each
 ///    proof must grow the tree to a complete MMR size, and the paths must
-///    have the lengths the two sizes imply (the draft's SHOULD).
-///    The draft's consistent_roots alone checks only peak counts, which
-///    many sizes share, and hashes whatever path length it is given;
-///    without the size and shape checks a proof could place the anchored
+///    have the lengths the two sizes imply, as draft -01's consistent_roots
+///    requires (draft-ietf-scitt-receipts-mmr-profile-01 section 8.1.1).
+///    The -00 consistent_roots checked only peak counts, which many sizes
+///    share, and hashed whatever path length it was given; without the
+///    size and shape checks a proof could place the anchored
 ///    peaks at heights and positions the log never had, or anchor an
 ///    unchanged accumulator at a larger size (FOR-567).
 ///    consistentRootsForSizes enforces the shape in the same pass as the

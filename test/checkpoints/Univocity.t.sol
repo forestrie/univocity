@@ -81,7 +81,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceipt(_toAcc(leaf0));
         InclusionProof memory proofWithNonZeroIndex =
@@ -89,6 +89,83 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
         vm.expectRevert(IUnivocityErrors.InvalidPaymentReceipt.selector);
         fresh.publishCheckpoint(
             consistency, proofWithNonZeroIndex, IDTIMESTAMP_AUTH, g
+        );
+    }
+
+    /// @notice The root's self-inclusion grant path is bounded at 62
+    ///    (protocol ADR-0072 D10.4): 63 siblings revert PathTooLong, where
+    ///    -00's 64-element cap let it through to a failed inclusion.
+    function test_firstCheckpoint_grantPathPastBound_revertsPathTooLong()
+        public
+    {
+        ImutableUnivocity fresh =
+            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        PublishGrant memory g = _publishGrant(
+            AUTHORITY_LOG_ID,
+            GRANT_ROOT,
+            GC_AUTH_LOG,
+            0,
+            0,
+            bytes32(0),
+            abi.encodePacked(KS256_SIGNER)
+        );
+        ConsistencyReceipt memory consistency = _buildConsistencyReceipt(
+            _toAcc(_leafCommitment(0, IDTIMESTAMP_AUTH, g))
+        );
+        vm.expectRevert(IUnivocityErrors.PathTooLong.selector);
+        fresh.publishCheckpoint(
+            consistency,
+            _buildPaymentInclusionProof(0, new bytes32[](63)),
+            IDTIMESTAMP_AUTH,
+            g
+        );
+        // The bound runs before the leaf is built, so a grant that is also
+        // non-canonical reverts PathTooLong, as on the extend path.
+        PublishGrant memory bad = _publishGrant(
+            bytes32(uint256(1) << 255),
+            GRANT_ROOT,
+            GC_AUTH_LOG,
+            0,
+            0,
+            bytes32(0),
+            abi.encodePacked(KS256_SIGNER)
+        );
+        vm.expectRevert(IUnivocityErrors.PathTooLong.selector);
+        fresh.publishCheckpoint(
+            _buildConsistencyReceipt(_toAcc(keccak256("peak"))),
+            _buildPaymentInclusionProof(0, new bytes32[](63)),
+            IDTIMESTAMP_AUTH,
+            bad
+        );
+    }
+
+    /// @notice A grant's inclusion in its owner is bounded at 62 too:
+    ///    index_height(index) + path length, so a leaf at index 1 with 63
+    ///    siblings reverts PathTooLong before its leaf is built, and so does
+    ///    the index 2^64 - 1, whose leaf cannot be built at all.
+    function test_childGrant_pathPastBound_revertsPathTooLong() public {
+        PublishGrant memory g = _publishGrant(
+            bytes32(uint256(keccak256("bounded-child")) >> 128),
+            GRANT_DATA,
+            GC_DATA_LOG,
+            0,
+            0,
+            AUTHORITY_LOG_ID,
+            abi.encodePacked(KS256_SIGNER)
+        );
+        vm.expectRevert(IUnivocityErrors.PathTooLong.selector);
+        univocity.publishCheckpoint(
+            _buildConsistencyReceipt(_toAcc(keccak256("child-peak"))),
+            _buildPaymentInclusionProof(1, new bytes32[](63)),
+            IDTIMESTAMP_TEST,
+            g
+        );
+        vm.expectRevert(IUnivocityErrors.PathTooLong.selector);
+        univocity.publishCheckpoint(
+            _buildConsistencyReceipt(_toAcc(keccak256("child-peak"))),
+            _buildPaymentInclusionProof(type(uint64).max, new bytes32[](0)),
+            IDTIMESTAMP_TEST,
+            g
         );
     }
 
@@ -105,7 +182,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceipt(_toAcc(leaf0));
         bytes32[] memory emptyPath;
@@ -143,7 +220,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     function test_hierarchy_createChildAuthority_setsConfig() public {
         ImutableUnivocity fresh =
             new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
-        bytes32 childId = keccak256("child-authority");
+        bytes32 childId = bytes32(uint256(keccak256("child-authority")) >> 128);
         PublishGrant memory g0 = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -153,7 +230,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g0);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g0);
         ConsistencyReceipt memory consistency0 =
             _buildConsistencyReceipt(_toAcc(leaf0));
         fresh.publishCheckpoint(
@@ -168,7 +245,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             AUTHORITY_LOG_ID,
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leafChild = _leafCommitment(IDTIMESTAMP_TEST, gChild);
+        bytes32 leafChild = _leafCommitment(1, IDTIMESTAMP_TEST, gChild);
         ConsistencyReceipt memory consistency1 =
             _buildConsistencyReceipt1To3(leaf0, leafChild);
         PublishGrant memory g1 = _publishGrant(
@@ -213,7 +290,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceipt(_toAcc(leaf0));
 
@@ -263,7 +340,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
         // first leaf != leafCommitment(IDTIMESTAMP_AUTH, g) => inclusion fails.
         ImutableUnivocity fresh =
             new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
-        bytes32 otherLogId = keccak256("other-log");
+        bytes32 otherLogId = bytes32(uint256(keccak256("other-log")) >> 128);
         PublishGrant memory gAuthority = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -284,7 +361,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, gAuthority);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, gAuthority);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceipt(_toAcc(leaf0));
         vm.expectRevert(IUnivocityErrors.InvalidReceiptInclusionProof.selector);
@@ -328,7 +405,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceipt(_toAcc(leaf0));
 
@@ -355,7 +432,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 expectedLeaf = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 expectedLeaf = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceipt(_toAcc(expectedLeaf));
         fresh.publishCheckpoint(
@@ -590,7 +667,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     function test_publishCheckpoint_revertsWhenReceiptTargetsDifferentLog()
         public
     {
-        bytes32 otherLogId = keccak256("other-log");
+        bytes32 otherLogId = bytes32(uint256(keccak256("other-log")) >> 128);
         PublishGrant memory g = _publishGrant(
             otherLogId,
             GRANT_DATA,
@@ -635,7 +712,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     function test_rule3_firstCheckpointToNewLog_revertsWithoutOwnerLogId()
         public
     {
-        bytes32 newLogId = keccak256("new-data-log");
+        bytes32 newLogId = bytes32(uint256(keccak256("new-data-log")) >> 128);
         PublishGrant memory g = _publishGrant(
             newLogId,
             GRANT_ROOT,
@@ -645,7 +722,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf = _leafCommitment(IDTIMESTAMP_TEST, g);
+        bytes32 leaf = _leafCommitment(0, IDTIMESTAMP_TEST, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceipt(_toAcc(leaf));
         bytes32[] memory path = _path1(authorityLeaf0);
@@ -676,7 +753,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(pubX, pubY)
         );
-        bytes32 leaf0 = _leafCommitment(idtimestampBe, g);
+        bytes32 leaf0 = _leafCommitment(0, idtimestampBe, g);
         bytes32[] memory accMem = _toAcc(leaf0);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceiptES256(accMem, es256Pk);
@@ -710,7 +787,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             abi.encodePacked(pubX, pubY)
         );
         ConsistencyReceipt memory consistency = _buildConsistencyReceiptES256(
-            _toAcc(_leafCommitment(idtimestampBe, g)), es256Pk
+            _toAcc(_leafCommitment(0, idtimestampBe, g)), es256Pk
         );
         ES256RecoveredKeyFromReceiptHelper oneArg =
             new ES256RecoveredKeyFromReceiptHelper();
@@ -745,7 +822,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             abi.encodePacked(pubX, pubY)
         );
         ConsistencyReceipt memory consistency0 = _buildConsistencyReceiptES256(
-            _toAcc(_leafCommitment(idtimestampBe, g)), es256Pk
+            _toAcc(_leafCommitment(0, idtimestampBe, g)), es256Pk
         );
         ES256ReceiptDecodeVerifier verifier = new ES256ReceiptDecodeVerifier();
         (, bytes32 kx, bytes32 ky) = verifier.decodeAndRecover(
@@ -789,7 +866,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             abi.encodePacked(pubX, pubY)
         );
         ConsistencyReceipt memory consistency = _buildConsistencyReceiptES256(
-            _toAcc(_leafCommitment(idtimestampBe, g)), es256Pk
+            _toAcc(_leafCommitment(0, idtimestampBe, g)), es256Pk
         );
         ES256ReceiptDecodeVerifier verifier = new ES256ReceiptDecodeVerifier();
         (bytes32 peak4, bytes32 kx4, bytes32 ky4) = verifier.decodeAndRecover(
@@ -811,10 +888,15 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     /// @notice Tooling-agnostic: use recovered key as bootstrap and in grant;
     ///    first checkpoint must succeed. Iterate until grant key equals
     ///    recovered key (fixed point) so grantData matches bootstrap.
+    ///    Recovery takes the smaller of two candidate keys, which is the
+    ///    signer's for some messages only, so a round can land on the
+    ///    other; the leaf is in the message, so the rounds needed depend on
+    ///    the leaf formula. 16 rounds leave ample margin.
     function test_es256RecoveredKey_equals_publicKeyP256() public {
         uint256 es256Pk = 1;
         bytes8 idtimestampBe = bytes8(0);
         bytes32 leaf0 = _leafCommitment(
+            0,
             idtimestampBe,
             _publishGrant(
                 AUTHORITY_LOG_ID,
@@ -831,7 +913,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
         ES256RecoveredKeyFromReceiptHelper oneArg =
             new ES256RecoveredKeyFromReceiptHelper();
         (bytes32 kx, bytes32 ky) = oneArg.getRecoveredKey(consistency);
-        for (uint256 i = 0; i < 3; i++) {
+        for (uint256 i = 0; i < 16; i++) {
             PublishGrant memory gi = _publishGrant(
                 AUTHORITY_LOG_ID,
                 GRANT_ROOT,
@@ -841,7 +923,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
                 bytes32(0),
                 abi.encodePacked(kx, ky)
             );
-            leaf0 = _leafCommitment(idtimestampBe, gi);
+            leaf0 = _leafCommitment(0, idtimestampBe, gi);
             consistency = _buildConsistencyReceiptES256(_toAcc(leaf0), es256Pk);
             (bytes32 kxNext, bytes32 kyNext) =
                 oneArg.getRecoveredKey(consistency);
@@ -857,7 +939,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(kx, ky)
         );
-        leaf0 = _leafCommitment(idtimestampBe, g);
+        leaf0 = _leafCommitment(0, idtimestampBe, g);
         consistency = _buildConsistencyReceiptES256(_toAcc(leaf0), es256Pk);
         vm.prank(BOOTSTRAP);
         univocity = new ImutableUnivocity(ALG_ES256, abi.encodePacked(kx, ky));
@@ -875,6 +957,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
         (uint256 pubX, uint256 pubY) = vm.publicKeyP256(es256Pk);
         bytes8 idtimestampBe = bytes8(0);
         bytes32 leaf0 = _leafCommitment(
+            0,
             idtimestampBe,
             _publishGrant(
                 AUTHORITY_LOG_ID,
@@ -891,7 +974,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
         ES256RecoveredKeyFromReceiptHelper oneArg =
             new ES256RecoveredKeyFromReceiptHelper();
         (bytes32 kx, bytes32 ky) = oneArg.getRecoveredKey(consistency);
-        for (uint256 i = 0; i < 3; i++) {
+        for (uint256 i = 0; i < 16; i++) {
             PublishGrant memory gi = _publishGrant(
                 AUTHORITY_LOG_ID,
                 GRANT_ROOT,
@@ -901,7 +984,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
                 bytes32(0),
                 abi.encodePacked(kx, ky)
             );
-            leaf0 = _leafCommitment(idtimestampBe, gi);
+            leaf0 = _leafCommitment(0, idtimestampBe, gi);
             consistency = _buildConsistencyReceiptES256(_toAcc(leaf0), es256Pk);
             (bytes32 kxNext, bytes32 kyNext) =
                 oneArg.getRecoveredKey(consistency);
@@ -927,7 +1010,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(kx, ky)
         );
-        leaf0 = _leafCommitment(idtimestampBe, g);
+        leaf0 = _leafCommitment(0, idtimestampBe, g);
         consistency = _buildConsistencyReceiptES256(_toAcc(leaf0), es256Pk);
         vm.prank(BOOTSTRAP);
         univocity = new ImutableUnivocity(ALG_ES256, abi.encodePacked(kx, ky));
@@ -940,7 +1023,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     // === Grant encode/decode: exact cause of leaf mismatch (plan-0023) ===
 
     /// @notice Same 4-arg call as publishCheckpoint; harness decodes grant and
-    ///    returns leaf. If leaf != _leafCommitment(idtimestampBe, g), the
+    ///    returns leaf. If leaf != _leafCommitment(0, idtimestampBe, g), the
     ///    grant decoded from calldata differs from the test's in-memory g.
     function test_grantDecodeFourArgs_leafMatchesMemoryGrant() public {
         uint256 es256Pk = 1;
@@ -955,7 +1038,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(pubX, pubY)
         );
-        bytes32 leafMemory = _leafCommitment(idtimestampBe, g);
+        bytes32 leafMemory = _leafCommitment(0, idtimestampBe, g);
         bytes32[] memory accMem = _toAcc(leafMemory);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceiptES256(accMem, es256Pk);
@@ -997,7 +1080,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(pubX, pubY)
         );
-        bytes32[] memory accMem = _toAcc(_leafCommitment(idtimestampBe, g));
+        bytes32[] memory accMem = _toAcc(_leafCommitment(0, idtimestampBe, g));
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceiptES256(accMem, es256Pk);
         GrantDecodeHarness harness = new GrantDecodeHarness();
@@ -1016,7 +1099,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             "grant decode: grantData (keccak)"
         );
         assertEq(
-            d.leaf, _leafCommitment(idtimestampBe, g), "grant decode: leaf"
+            d.leaf, _leafCommitment(0, idtimestampBe, g), "grant decode: leaf"
         );
     }
 
@@ -1038,7 +1121,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(pubX, pubY)
         );
-        bytes32 leaf0 = _leafCommitment(idtimestampBe, g);
+        bytes32 leaf0 = _leafCommitment(0, idtimestampBe, g);
         bytes32[] memory accMem = _toAcc(leaf0);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceiptES256(accMem, es256Pk);
@@ -1047,7 +1130,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             consistency, _emptyInclusionProof(), idtimestampBe, g
         );
         g.grantData = abi.encodePacked(kx, ky);
-        bytes32 leafMemory = _leafCommitment(idtimestampBe, g);
+        bytes32 leafMemory = _leafCommitment(0, idtimestampBe, g);
         GrantDecodeHarness harness = new GrantDecodeHarness();
         GrantDecodeHarness.DecodedGrant memory decoded =
             harness.decodeGrantFourArgs(
@@ -1084,7 +1167,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             abi.encodePacked(pubX, pubY)
         );
         ConsistencyReceipt memory consistency = _buildConsistencyReceiptES256(
-            _toAcc(_leafCommitment(idtimestampBe, g)), es256Pk
+            _toAcc(_leafCommitment(0, idtimestampBe, g)), es256Pk
         );
         ES256RecoveredKeyFromReceiptHelper oneArg =
             new ES256RecoveredKeyFromReceiptHelper();
@@ -1122,7 +1205,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(pubX, pubY)
         );
-        bytes32 leafA = _leafCommitment(idtimestampBe, g);
+        bytes32 leafA = _leafCommitment(0, idtimestampBe, g);
         ConsistencyReceipt memory consistencyA =
             _buildConsistencyReceiptES256(_toAcc(leafA), es256Pk);
         bytes32 leafB = keccak256("different");
@@ -1158,7 +1241,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(pubX, pubY)
         );
-        bytes32 leafTest = _leafCommitment(idtimestampBe, g);
+        bytes32 leafTest = _leafCommitment(0, idtimestampBe, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceiptES256(_toAcc(leafTest), es256Pk);
         ES256ReceiptDecodeVerifier verifier = new ES256ReceiptDecodeVerifier();
@@ -1185,7 +1268,8 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leafLib = LibLeafEncoding.leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leafLib =
+            LibLeafEncoding.leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceiptES256(_toAcc(leafLib), 1);
         ES256ReceiptDecodeVerifier verifier = new ES256ReceiptDecodeVerifier();
@@ -1202,8 +1286,9 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     /// @notice Reproduce exact failing scenario: after fixed-point iteration we
     ///    have consistency rebuilt with leafContract and g.grantData = (kx, ky).
     ///    Call decode harness with that (consistency, g). If decoded.leaf !=
-    ///    _leafCommitment(idtimestampBe, g), the cause is different consistency
-    ///    changing calldata layout so the 4th param decodes incorrectly.
+    ///    _leafCommitment(0, idtimestampBe, g), the cause is different
+    ///    consistency changing calldata layout so the 4th param decodes
+    ///    incorrectly.
     function test_grantDecodeFourArgs_afterConsistencyRebuild_leafStillMatches()
         public
     {
@@ -1221,7 +1306,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(pubX, pubY)
         );
-        bytes32 leaf0 = _leafCommitment(idtimestampBe, g);
+        bytes32 leaf0 = _leafCommitment(0, idtimestampBe, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceiptES256(_toAcc(leaf0), es256Pk);
         (, bytes32 kx, bytes32 ky) = verifier.decodeAndRecover(
@@ -1237,7 +1322,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             harness.decodeGrantFourArgs(
                 consistency, _emptyInclusionProof(), idtimestampBe, g
             );
-        bytes32 leafMemory = _leafCommitment(idtimestampBe, g);
+        bytes32 leafMemory = _leafCommitment(0, idtimestampBe, g);
         assertEq(
             decoded.leaf,
             leafMemory,
@@ -1266,7 +1351,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(pubX, pubY)
         );
-        bytes32 leafMemory = _leafCommitment(idtimestampBe, g);
+        bytes32 leafMemory = _leafCommitment(0, idtimestampBe, g);
         bytes32[] memory accMem = _toAcc(leafMemory);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceiptES256(accMem, es256Pk);
@@ -1298,7 +1383,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(pubX, pubY)
         );
-        bytes32 leaf0 = _leafCommitment(idtimestampBe, g);
+        bytes32 leaf0 = _leafCommitment(0, idtimestampBe, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceiptES256(_toAcc(leaf0), es256Pk);
         vm.prank(BOOTSTRAP);
@@ -1333,7 +1418,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(pubX, pubY)
         );
-        bytes32 leaf0 = _leafCommitment(idtimestampBe, g);
+        bytes32 leaf0 = _leafCommitment(0, idtimestampBe, g);
         uint256 otherPk = 2;
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceiptES256(_toAcc(leaf0), otherPk);
@@ -1362,7 +1447,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g0);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g0);
         ConsistencyReceipt memory consistency0 =
             _buildConsistencyReceipt(_toAcc(leaf0));
         ks256Univocity.publishCheckpoint(
@@ -1378,7 +1463,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf1 = _leafCommitment(IDTIMESTAMP_AUTH, g1);
+        bytes32 leaf1 = _leafCommitment(1, IDTIMESTAMP_AUTH, g1);
         ConsistencyReceipt memory consistency1to2 =
             _buildConsistencyReceipt1To3ES256(leaf0, leaf1, es256Pk);
         vm.expectRevert(
@@ -1410,7 +1495,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(pubX, pubY)
         );
-        bytes32 leaf0 = _leafCommitment(idtimestampBe, g0);
+        bytes32 leaf0 = _leafCommitment(0, idtimestampBe, g0);
         bytes32[] memory accMem0 = _toAcc(leaf0);
         ConsistencyReceipt memory consistency0 =
             _buildConsistencyReceiptES256(accMem0, es256Pk);
@@ -1429,7 +1514,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf1 = _leafCommitment(IDTIMESTAMP_AUTH, g1);
+        bytes32 leaf1 = _leafCommitment(1, IDTIMESTAMP_AUTH, g1);
         ConsistencyReceipt memory consistency1to2 =
             _buildConsistencyReceipt1To3(leaf0, leaf1);
         vm.expectRevert(

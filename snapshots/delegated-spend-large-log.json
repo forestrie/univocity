@@ -1,10 +1,10 @@
 {
-  "before-hook-dAB-warm": "19717",
-  "before-hook-dHA-cold": "25666",
-  "per-published-hop-calldata": "10492",
-  "per-published-hop-exec": "53454",
+  "before-hook-dAB-warm": "18290",
+  "before-hook-dHA-cold": "24239",
+  "per-published-hop-calldata": "10306",
+  "per-published-hop-exec": "52027",
   "redeem-no-publication-calldata": "21876",
   "redeem-no-publication-exec": "318080",
-  "redeem-two-published-hops-calldata": "42860",
-  "redeem-two-published-hops-exec": "424989"
+  "redeem-two-published-hops-calldata": "42488",
+  "redeem-two-published-hops-exec": "422135"
 }

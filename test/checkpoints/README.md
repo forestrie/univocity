@@ -29,6 +29,13 @@ functionally grouped contracts:
 
 - **UnivocityMisc.t.sol** — Error coverage matrix and similar.
 
+- **UnivocityGrantLogId.t.sol** — Grant log ids: a `logId` or `ownerLogId`
+  with a non-zero high 16 bytes reverts `GrantLogIdNotCanonical`, on the
+  root's first checkpoint and on inclusion against an owner log, even when
+  the grant's leaf is in the owner's log (protocol ADR-0076). Fixtures
+  elsewhere derive log ids as `bytes32(uint256(keccak256(name)) >> 128)`,
+  a UUID-sized value with a zero high half.
+
 - **UnivocityConsistencyProof.t.sol** — Consistency proof chain shape: every
   proof must start at the anchored size, grow, declare complete MMR
   sizes, and carry paths of the length the draft's `inclusion_proof_path`

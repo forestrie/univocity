@@ -10,9 +10,9 @@ import {LibLogState} from "@univocity/algorithms/lib/LibLogState.sol";
 
 /// @title _Verifier
 /// @notice Abstract base for read-only MMR inclusion verification against a
-///    univocal log state source (plan 0016 / draft-bryce-cose-receipts-
-///    mmr-profile). Implementers must override _univocal() to return the
-///    IUnivocal instance to use.
+///    univocal log state source (plan 0016 /
+///    draft-ietf-scitt-receipts-mmr-profile-01). Implementers must override
+///    _univocal() to return the IUnivocal instance to use.
 /// @dev Fetches LogState via _univocal().logState(logId), then delegates to
 ///    LibLogState. Returns false for non-inclusion or invalid inputs (e.g.
 ///    uninitialized log with size 0). Its one entry point is

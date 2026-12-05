@@ -67,8 +67,8 @@ with that model and records Phase 0 state plus later work.
    — or it is the first checkpoint, in which case the key from grantData is
    verified and stored as rootKey.
 4. **Bootstrap** is used only for the **first checkpoint ever** (no log
-   exists yet): grant is self-inclusion (index 0; path length up to
-   MAX_HEIGHT) in the new tree; receipt signer must match bootstrap key
+   exists yet): grant is self-inclusion (index 0; path bounded at 62,
+   PathTooLong, protocol ADR-0072 D10.4) in the new tree; receipt signer must match bootstrap key
    (prevents front-running). After that, the root
    has authLogId = rootLogId; root extension requires a grant (inclusion
    proof) in the root, like any other log.
@@ -236,7 +236,7 @@ For payment evidence (path length, bootstrap signer) see
 [ARC-0016](arc-0016-checkpoint-incentivisation-implementation.md) §2.2, §3.1.
 
 - **First checkpoint ever:** No log exists yet; grant is self-inclusion
-  (index 0; path length up to MAX_HEIGHT); receipt signer must match
+  (index 0; path bounded at 62, PathTooLong, protocol ADR-0072 D10.4); receipt signer must match
   bootstrap key (signer key from grantData; verify-only; grantData must equal
   bootstrap key bytes). Submission is permissionless. This creates the root
   with `authLogId = rootLogId` (self).

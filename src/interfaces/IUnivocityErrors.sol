@@ -134,14 +134,25 @@ interface IUnivocityErrors {
     // Plan 0014: Receipt of Consistency
     error MissingCheckpointSignerKey();
     error ConsistencyReceiptSignatureInvalid();
-    /// @notice Consistency or inclusion proof array length exceeds MAX_HEIGHT
+    /// @notice A consistency proof array's length exceeds MAX_HEIGHT.
     error ProofPayloadExceedsMaxHeight();
+    /// @notice An inclusion path's node height plus its length exceeds 62,
+    ///    or its index, 2^64 - 1 or more, has no 64-bit position:
+    ///    path_too_long (protocol ADR-0072 D10.4).
+    error PathTooLong();
 
     // Plan 0015: Payment receipt as Receipt of Inclusion
     error InvalidPaymentReceipt();
     /// @notice Grant or request does not match the required values for this
     ///    operation. requiredGrant = GF_* flags; requiredRequest = GC_* (or 0).
     error GrantRequirement(uint256 requiredGrant, uint256 requiredRequest);
+    /// @notice A grant's logId or ownerLogId has a non-zero byte in its
+    ///    high 16 bytes. A log id is its 16-byte UUID in the low half, the
+    ///    high half zero (grant_payload_mismatch, protocol ADR-0076,
+    ///    amending ADR-0072 D3). Otherwise a grant's inner-hash preimage
+    ///    could begin d2 84 and equal a statement's data-hash input, so
+    ///    one leaf would prove both.
+    error GrantLogIdNotCanonical(bytes32 logId);
     error MinGrowthNotMet(
         uint64 currentSize, uint64 newSize, uint64 minGrowth
     );

@@ -162,5 +162,37 @@ function hashPosPair64(uint64 pos, bytes32 a, bytes32 b)
     pure
     returns (bytes32)
 {
-    return sha256(abi.encodePacked(pos, a, b));
+    return _asPure(_sha256PosPair64)(pos, a, b);
+}
+
+/// @notice hashPosPair64's hash: the 72 bytes are written past the free
+///    memory pointer without moving it and handed to the SHA-256
+///    precompile (address 2), so a path of n siblings allocates nothing
+///    where sha256(abi.encodePacked(...)) allocates n buffers.
+/// @dev view only because the compiler counts any staticcall from
+///    assembly as a state read; the precompile reads no state.
+function _sha256PosPair64(uint64 pos, bytes32 a, bytes32 b)
+    view
+    returns (bytes32 h)
+{
+    assembly ("memory-safe") {
+        let m := mload(0x40)
+        mstore(m, shl(192, pos))
+        mstore(add(m, 8), a)
+        mstore(add(m, 40), b)
+        if iszero(staticcall(gas(), 0x02, m, 72, 0x00, 0x20)) {
+            revert(0, 0)
+        }
+        h := mload(0x00)
+    }
+}
+
+/// @notice _sha256PosPair64 as the pure function it is (see its @dev).
+function _asPure(function(uint64, bytes32, bytes32) view returns (bytes32) f)
+    pure
+    returns (function(uint64, bytes32, bytes32) pure returns (bytes32) g)
+{
+    assembly ("memory-safe") {
+        g := f
+    }
 }

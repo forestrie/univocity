@@ -16,6 +16,7 @@ import {
     peaksBitmap
 } from "@univocity/algorithms/peaks.sol";
 import {indexHeight, popcount64} from "@univocity/algorithms/binUtils.sol";
+import {IUnivocityErrors} from "@univocity/interfaces/IUnivocityErrors.sol";
 import {
     committingPathLengthReference,
     includedRootReference
@@ -277,14 +278,33 @@ contract LeafWalkTest is Test {
         uint8 len,
         bytes32 seed
     ) public view {
-        // Any node, leaf or interior, climbing any number of levels.
+        // Any node, leaf or interior, climbing any number of levels up to
+        // the 62 bound (protocol ADR-0072 D10.4).
         uint256 i = bound(index, 0, (1 << 41) - 1);
-        bytes32[] memory path = _path(seed, bound(len, 0, 63));
+        bytes32[] memory path = _path(seed, bound(len, 0, 62 - indexHeight(i)));
         bytes32 node = keccak256(abi.encode(seed));
         assertEq(h.root(i, node, path), h.referenceRoot(i, node, path));
     }
 
-    function test_includedRoot_largestSizes_matchesReference() public view {
+    /// @notice One level past the 62 bound, includedRoot refuses the path
+    ///    the reference would still walk.
+    function testFuzz_includedRoot_pastBound_refused(
+        uint64 index,
+        uint8 extra,
+        bytes32 seed
+    ) public {
+        uint256 i = bound(index, 0, (1 << 41) - 1);
+        uint256 len = 63 - indexHeight(i) + bound(extra, 0, 2);
+        bytes32[] memory path = _path(seed, len);
+        vm.expectRevert(IUnivocityErrors.PathTooLong.selector);
+        h.root(i, keccak256(abi.encode(seed)), path);
+    }
+
+    /// @notice At the largest sizes includedRoot agrees with the
+    ///    reference up to a peak of height 62, and refuses a path to the
+    ///    height-63 peak of MMR(2^64 - 1), past the 62 bound (protocol
+    ///    ADR-0072 D10.4).
+    function test_includedRoot_largestSizes_matchesReference() public {
         uint256[6] memory sizes = _largeSizes();
         for (uint256 k = 0; k < sizes.length; k++) {
             uint256 size = sizes[k];
@@ -297,6 +317,11 @@ contract LeafWalkTest is Test {
                     committingPathLengthReference(ix[j], size)
                 );
                 bytes32 node = keccak256(abi.encode(ix[j]));
+                if (indexHeight(ix[j]) + path.length > 62) {
+                    vm.expectRevert(IUnivocityErrors.PathTooLong.selector);
+                    h.root(ix[j], node, path);
+                    continue;
+                }
                 assertEq(
                     h.root(ix[j], node, path),
                     h.referenceRoot(ix[j], node, path)

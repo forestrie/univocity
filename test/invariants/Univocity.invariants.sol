@@ -36,7 +36,7 @@ contract UnivocityHandler is Test {
     constructor() {
         bootstrap = address(0xB007);
         ks256Signer = vm.addr(SIGNER_PK);
-        rootLogId = keccak256("authority");
+        rootLogId = bytes32(uint256(keccak256("authority")) >> 128);
         vm.prank(bootstrap);
         univocity =
             new ImutableUnivocity(ALG_KS256, abi.encodePacked(ks256Signer));
@@ -54,7 +54,7 @@ contract UnivocityHandler is Test {
             bytes32(0),
             abi.encodePacked(ks256Signer)
         );
-        _authorityLeaf0 = LibLeafEncoding.leafCommitment(idts, g);
+        _authorityLeaf0 = LibLeafEncoding.leafCommitment(0, idts, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceipt(_toAcc(_authorityLeaf0));
         univocity.publishCheckpoint(
@@ -147,76 +147,6 @@ contract UnivocityHandler is Test {
         });
     }
 
-    /// @notice Build bootstrap receipt and acc with leaf = H(idtimestampBe ‖
-    ///    sha256(receipt)) per
-    ///    ADR-0030
-    function _buildBootstrapReceiptAndAcc(
-        bytes32 logId,
-        bytes8 receiptIdtimestampBe
-    )
-        internal
-        view
-        returns (
-            bytes memory receipt,
-            bytes32[] memory accumulator,
-            bytes32[] memory inclusionProof
-        )
-    {
-        bytes memory payload = abi.encodePacked(
-            hex"a5",
-            hex"025820",
-            logId,
-            hex"2054",
-            ks256Signer,
-            hex"21",
-            _uintCbor(0),
-            hex"22",
-            _uintCbor(10),
-            hex"23",
-            _uintCbor(0)
-        );
-        bytes memory protected = hex"a1013a00010106";
-        bytes memory sigStruct = buildSigStructure(protected, payload);
-        (uint8 v, bytes32 r, bytes32 s) =
-            vm.sign(SIGNER_PK, keccak256(sigStruct));
-        receipt = abi.encodePacked(
-            hex"84",
-            _cborBstr(protected),
-            hex"a0",
-            _cborBstr(payload),
-            _cborBstr(abi.encodePacked(r, s, v))
-        );
-        accumulator = new bytes32[](1);
-        accumulator[0] =
-            sha256(abi.encodePacked(receiptIdtimestampBe, sha256(receipt)));
-        inclusionProof = new bytes32[](0);
-    }
-
-    function _uintCbor(uint64 n) internal pure returns (bytes memory) {
-        // forge-lint: disable-next-line(unsafe-typecast)
-        if (n < 24) return abi.encodePacked(bytes1(uint8(n)));
-        // forge-lint: disable-next-line(unsafe-typecast)
-        if (n < 256) return abi.encodePacked(hex"18", bytes1(uint8(n)));
-        // forge-lint: disable-next-line(unsafe-typecast)
-        return abi.encodePacked(hex"19", bytes2(uint16(n)));
-    }
-
-    function _cborBstr(bytes memory data)
-        internal
-        pure
-        returns (bytes memory)
-    {
-        if (data.length < 24) {
-            // forge-lint: disable-next-line(unsafe-typecast)
-            return abi.encodePacked(bytes1(uint8(0x40 + data.length)), data);
-        }
-        if (data.length < 256) {
-            // forge-lint: disable-next-line(unsafe-typecast)
-            return abi.encodePacked(hex"58", bytes1(uint8(data.length)), data);
-        }
-        revert("unsupported length");
-    }
-
     bytes32 internal _authorityLeaf0;
 
     function publishCheckpoint(bytes32 logId, uint64 sizeSeed) external {
@@ -234,7 +164,7 @@ contract UnivocityHandler is Test {
         );
         PublishGrant memory gLog =
             _publishGrant(logId, GRANT_DATA, GC_DATA_LOG, 0, 0, rootLogId, "");
-        bytes32 leaf1 = LibLeafEncoding.leafCommitment(idts, gLog);
+        bytes32 leaf1 = LibLeafEncoding.leafCommitment(1, idts, gLog);
         ConsistencyReceipt memory consistency1to3 =
             _buildConsistencyReceipt1To3(_authorityLeaf0, leaf1);
         univocity.publishCheckpoint(

@@ -170,7 +170,7 @@ rules as every other log.
 ```mermaid
 flowchart TB
   subgraph bootstrap["Root's first checkpoint (bootstrap)"]
-    B1["Grant: self-inclusion\n(index 0, path ≤ MAX_HEIGHT)"]
+    B1["Grant: self-inclusion\n(index 0, path bounded at 62)"]
     B2["Signer: bootstrap key\n(only identity that can establish root)"]
   end
 

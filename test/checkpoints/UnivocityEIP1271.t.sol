@@ -70,7 +70,7 @@ contract UnivocityEIP1271Test is UnivocityTestHelper {
         ERC1271SignerMock safe = new ERC1271SignerMock(KS256_SIGNER);
         ImutableUnivocity fresh = _deployKS256(address(safe));
         PublishGrant memory g = _rootGrant(address(safe));
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory receipt =
             _buildConsistencyReceipt(_toAcc(leaf0));
 
@@ -90,7 +90,7 @@ contract UnivocityEIP1271Test is UnivocityTestHelper {
         ERC1271SignerMock safe = new ERC1271SignerMock(KS256_SIGNER);
         ImutableUnivocity fresh = _deployKS256(address(safe));
         PublishGrant memory g = _rootGrant(address(safe));
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory receipt =
             _buildConsistencyReceiptKS256(_toAcc(leaf0), OTHER_PK);
 
@@ -108,7 +108,7 @@ contract UnivocityEIP1271Test is UnivocityTestHelper {
         ERC1271SignerMock safe = new ERC1271SignerMock(KS256_SIGNER);
         ImutableUnivocity fresh = _deployKS256(address(safe));
         PublishGrant memory g = _rootGrant(address(safe));
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         bytes32[] memory accMem = _toAcc(leaf0);
         bytes memory safeSignature = "safe-packed-signature";
         safe.acceptSignature(_ks256ReceiptHash(accMem), safeSignature);
@@ -128,7 +128,7 @@ contract UnivocityEIP1271Test is UnivocityTestHelper {
         ERC1271SignerMock safe = new ERC1271SignerMock(KS256_SIGNER);
         ImutableUnivocity fresh = _deployKS256(address(safe));
         PublishGrant memory g = _rootGrant(address(safe));
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory first =
             _buildConsistencyReceipt(_toAcc(leaf0));
         fresh.publishCheckpoint(
@@ -144,7 +144,7 @@ contract UnivocityEIP1271Test is UnivocityTestHelper {
             AUTHORITY_LOG_ID,
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf1 = _leafCommitment(IDTIMESTAMP_TEST, childGrant);
+        bytes32 leaf1 = _leafCommitment(1, IDTIMESTAMP_TEST, childGrant);
         ConsistencyReceipt memory second =
             _buildConsistencyReceipt1To3(leaf0, leaf1);
 
@@ -158,7 +158,7 @@ contract UnivocityEIP1271Test is UnivocityTestHelper {
     function test_firstChildLog_ks256Erc1271RootSigner_succeeds() public {
         ImutableUnivocity fresh = _deployUnivocityKS256();
         PublishGrant memory rootGrant = _rootGrant(KS256_SIGNER);
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, rootGrant);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, rootGrant);
         ConsistencyReceipt memory first =
             _buildConsistencyReceipt(_toAcc(leaf0));
         fresh.publishCheckpoint(
@@ -175,7 +175,8 @@ contract UnivocityEIP1271Test is UnivocityTestHelper {
             AUTHORITY_LOG_ID,
             abi.encodePacked(address(childSigner))
         );
-        bytes32 childGrantLeaf = _leafCommitment(IDTIMESTAMP_TEST, childGrant);
+        bytes32 childGrantLeaf =
+            _leafCommitment(1, IDTIMESTAMP_TEST, childGrant);
         ConsistencyReceipt memory authoritySecond =
             _buildConsistencyReceipt1To3(leaf0, childGrantLeaf);
         fresh.publishCheckpoint(

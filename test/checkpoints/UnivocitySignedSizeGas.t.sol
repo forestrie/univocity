@@ -4,10 +4,12 @@ pragma solidity ^0.8.24;
 /// @notice Gas of publishCheckpoint with the signed tree-size labels
 ///   (ADR-0066), measured around the external call. Read the figures with
 ///   `forge test --match-contract SignedSizeGas -vv`. Header shapes:
-///   - minimal: {1: alg, tree-size-2}
-///   - sealer: {1: alg, 395: vds, tree-size-2}
+///   - sealer: {1: alg, 395: 3, tree-size-2}, the smallest a receipt may
+///     carry (vds is required, ADR-0072 D7);
 ///   - padded: eight unread labels, each a 32-byte bstr, ahead of the sizes;
-///     the header is signed, so only the key holder chooses its length.
+///     the header is signed, so only the key holder chooses its length;
+///   - CWT Claims: the sealer's labels and label 15, a map of iss, sub and
+///     iat, stepped over (ADR-0075 D1).
 ///   Split per test/checkpoints/README.md.
 
 import "./UnivocityTestHelper.sol";
@@ -15,7 +17,11 @@ import {
     ConsistencyProof,
     ConsistencyReceipt
 } from "@univocity/interfaces/types.sol";
-import {ALG_KS256, LABEL_TREE_SIZE_2} from "@univocity/cosecbor/constants.sol";
+import {
+    ALG_KS256,
+    LABEL_TREE_SIZE_2,
+    VDS_MMR_SHA256
+} from "@univocity/cosecbor/constants.sol";
 import {buildSigStructure} from "@univocity/cosecbor/cosecbor.sol";
 import {cborInt, cborUint} from "../shared/ConsistencyHeader.sol";
 
@@ -28,22 +34,7 @@ contract UnivocitySignedSizeGasTest is UnivocityTestHelper {
         _publishBootstrapAndSecondCheckpoint();
     }
 
-    /// @notice {1: alg, tree-size-2: size2}, without vds.
-    function _minimalHeader(uint64 size2)
-        internal
-        pure
-        returns (bytes memory)
-    {
-        return abi.encodePacked(
-            hex"a2",
-            hex"01",
-            cborInt(ALG_KS256),
-            cborInt(LABEL_TREE_SIZE_2),
-            cborUint(size2)
-        );
-    }
-
-    function test_gas_firstCheckpoint0To1_minimalHeader() public {
+    function test_gas_firstCheckpoint0To1_sealerHeader() public {
         ConsistencyProof[] memory proofs = new ConsistencyProof[](1);
         proofs[0] = ConsistencyProof({
             treeSize1: 0,
@@ -52,20 +43,14 @@ contract UnivocitySignedSizeGasTest is UnivocityTestHelper {
             rightPeaks: _toAcc(PEAK1)
         });
         _measure(
-            "first checkpoint 0->1, minimal header",
-            _sign(proofs, _toAcc(PEAK1), _minimalHeader(1))
+            "first checkpoint 0->1, sealer header",
+            _sign(
+                proofs,
+                _toAcc(PEAK1),
+                _consistencyProtectedHeader(ALG_KS256, 1)
+            )
         );
         assertEq(univocity.logState(TEST_LOG_ID).size, 1);
-    }
-
-    function test_gas_extend1To3_minimalHeader() public {
-        (ConsistencyProof[] memory proofs, bytes32[] memory acc) =
-            _extend1To3();
-        _measure(
-            "extend 1->3, minimal header",
-            _sign(proofs, acc, _minimalHeader(3))
-        );
-        assertEq(univocity.logState(TEST_LOG_ID).size, 3);
     }
 
     function test_gas_extend1To3_sealerHeader() public {
@@ -101,6 +86,29 @@ contract UnivocitySignedSizeGasTest is UnivocityTestHelper {
             cborUint(3)
         );
         _measure("extend 1->3, padded header", _sign(proofs, acc, header));
+        assertEq(univocity.logState(TEST_LOG_ID).size, 3);
+    }
+
+    function test_gas_extend1To3_cwtClaimsHeader() public {
+        (ConsistencyProof[] memory proofs, bytes32[] memory acc) =
+            _extend1To3();
+        bytes memory header = abi.encodePacked(
+            hex"a4",
+            hex"01",
+            cborInt(ALG_KS256),
+            hex"0f",
+            hex"a3",
+            hex"0176",
+            "https://issuer.example",
+            hex"026c",
+            "subject-0001",
+            hex"061a6553f100",
+            hex"19018b",
+            cborUint(VDS_MMR_SHA256),
+            cborInt(LABEL_TREE_SIZE_2),
+            cborUint(3)
+        );
+        _measure("extend 1->3, CWT Claims header", _sign(proofs, acc, header));
         assertEq(univocity.logState(TEST_LOG_ID).size, 3);
     }
 

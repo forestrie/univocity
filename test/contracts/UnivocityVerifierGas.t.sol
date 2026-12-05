@@ -88,11 +88,15 @@ contract UnivocityVerifierGasTest is Test {
         returns (uint256 hookGetter)
     {
         Mmr memory m = MmrBuilder.create(2 * leaves + 64);
-        bytes32 target = st.leafFor(enforcer.DELEGATION_TAG(), HOP, ID_TS);
-        uint256 index;
+        // The statement is leaf `at`, at the node index of the MMR of `at`
+        // leaves, which its -01 leaf commits.
+        uint256 index = mmrSizeForLeafCount(at);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        bytes32 target =
+            st.leafFor(enforcer.DELEGATION_TAG(), HOP, ID_TS, uint64(index));
         for (uint256 i = 0; i < leaves; i++) {
             uint256 ix = m.append(i == at ? target : sha256(abi.encode(i)));
-            if (i == at) index = ix;
+            if (i == at) assertEq(ix, index);
         }
         uint256 size = mmrSizeForLeafCount(leaves);
         bytes32[] memory acc = m.accumulatorAt(size);

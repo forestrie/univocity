@@ -7,6 +7,7 @@ import {
 } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {ImutableUnivocity} from "@univocity/contracts/ImutableUnivocity.sol";
 import {PublishedEnforcer} from "@univocity/contracts/PublishedEnforcer.sol";
+import {mmrSizeForLeafCount} from "@univocity/algorithms/peaks.sol";
 import {
     UnivocityVerifierFactory
 } from "@univocity/contracts/UnivocityVerifierFactory.sol";
@@ -346,8 +347,15 @@ abstract contract DelegatedSpendForkBase is AnchoredLogFixture {
     ) internal returns (AnchoredStatements memory a) {
         bytes32[] memory leaves = new bytes32[](hops.length + pending);
         for (uint256 i = 0; i < hops.length; i++) {
+            // The fixture appends the grant first, so hop i's statement is
+            // leaf i + 1, at the node index of the MMR of i + 1 leaves.
+            // forge-lint: disable-next-line(unsafe-typecast)
+            uint64 index = uint64(mmrSizeForLeafCount(i + 1));
             leaves[i] = st.leafFor(
-                enforcer.DELEGATION_TAG(), _hash(hops[i]), _idTimestamp(i)
+                enforcer.DELEGATION_TAG(),
+                _hash(hops[i]),
+                _idTimestamp(i),
+                index
             );
         }
         for (uint256 i = hops.length; i < leaves.length; i++) {

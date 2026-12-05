@@ -9,11 +9,14 @@ interface IUnivocityVerifier {
     ///    log, as anchored on chain now.
     /// @param logId Log whose anchored accumulator and size are used.
     /// @param index Zero-based MMR index of the leaf.
-    /// @param leaf Leaf hash: sha256(idTimestamp ‖ sha256(statement)).
+    /// @param leaf The -01 leaf value, which commits `index`:
+    ///    sha256(0x00 ‖ be8(index + 1) ‖ sha256(0x01 ‖ idTimestamp) ‖
+    ///    entry-digest) (protocol ADR-0072 D1; leafValue).
     /// @param path Inclusion path built at the anchored size or any later
     ///    one; only its prefix to the anchored committing peak is used.
     /// @return True if the leaf is anchored at that index; false otherwise,
-    ///    including a leaf beyond the anchored size.
+    ///    including a leaf beyond the anchored size. Reverts PathTooLong
+    ///    when the path as presented passes the 62 bound (D10.4).
     function verifyInclusionAtAnchored(
         bytes32 logId,
         uint256 index,

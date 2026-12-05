@@ -31,11 +31,17 @@ import {
 import {IUnivocityErrors} from "@univocity/interfaces/IUnivocityErrors.sol";
 
 contract UnivocityGrantLonePeakTest is UnivocityTestHelper {
-    bytes32 internal constant CHILD_LOG_ID = keccak256("child-data-log");
+    bytes32 internal constant CHILD_LOG_ID =
+        bytes32(uint256(keccak256("child-data-log")) >> 128);
     bytes8 internal constant IDTIMESTAMP_CHILD = bytes8(uint64(2));
 
     /// @notice Second leaf of the owner log; filler, never a grant.
     bytes32 internal constant OWNER_LEAF1 = keccak256("owner-filler-leaf");
+    /// @notice Node index of the owner's third leaf, the child's grant:
+    ///    leaves 0 and 1 sit at 0 and 1, their parent at 2. The -01 leaf
+    ///    binds this index (protocol ADR-0072 D1), so the grant proves only
+    ///    here, even with an empty path.
+    uint64 internal constant CHILD_GRANT_INDEX = 3;
 
     function setUp() public override {
         super.setUp();
@@ -102,7 +108,7 @@ contract UnivocityGrantLonePeakTest is UnivocityTestHelper {
     function _seedOwnerThreeLeaves(bytes32 lastLeaf) internal {
         univocity = _deployUnivocityKS256();
         PublishGrant memory root = _rootGrant();
-        bytes32 rootLeaf = _leafCommitment(IDTIMESTAMP_AUTH, root);
+        bytes32 rootLeaf = _leafCommitment(0, IDTIMESTAMP_AUTH, root);
 
         bytes32[] memory acc = new bytes32[](2);
         acc[0] = hashPosPair64(3, rootLeaf, OWNER_LEAF1);
@@ -121,7 +127,7 @@ contract UnivocityGrantLonePeakTest is UnivocityTestHelper {
     function _seedOwnerTwoLeaves() internal {
         univocity = _deployUnivocityKS256();
         PublishGrant memory root = _rootGrant();
-        bytes32 rootLeaf = _leafCommitment(IDTIMESTAMP_AUTH, root);
+        bytes32 rootLeaf = _leafCommitment(0, IDTIMESTAMP_AUTH, root);
 
         bytes32[] memory acc = new bytes32[](1);
         acc[0] = hashPosPair64(3, rootLeaf, OWNER_LEAF1);
@@ -145,7 +151,9 @@ contract UnivocityGrantLonePeakTest is UnivocityTestHelper {
     /// @notice Precondition: the grant leaf really is the owner's lone height-0
     ///    peak — exactly what an empty path asserts.
     function test_ownerAccumulator_lastPeakIsTheGrantLeaf() public {
-        bytes32 childLeaf = _leafCommitment(IDTIMESTAMP_CHILD, _childGrant());
+        bytes32 childLeaf = _leafCommitment(
+            CHILD_GRANT_INDEX, IDTIMESTAMP_CHILD, _childGrant()
+        );
         _seedOwnerThreeLeaves(childLeaf);
 
         LogState memory st = univocity.logState(AUTHORITY_LOG_ID);
@@ -161,7 +169,8 @@ contract UnivocityGrantLonePeakTest is UnivocityTestHelper {
     ///    InvalidPaymentReceipt solely because ownerLog.size != 1.
     function test_lonePeakGrant_emptyPath_againstGrownOwner_succeeds() public {
         PublishGrant memory child = _childGrant();
-        bytes32 childLeaf = _leafCommitment(IDTIMESTAMP_CHILD, child);
+        bytes32 childLeaf =
+            _leafCommitment(CHILD_GRANT_INDEX, IDTIMESTAMP_CHILD, child);
         _seedOwnerThreeLeaves(childLeaf);
         assertGt(
             univocity.logState(AUTHORITY_LOG_ID).size,
@@ -172,7 +181,7 @@ contract UnivocityGrantLonePeakTest is UnivocityTestHelper {
         bytes32[] memory emptyPath;
         univocity.publishCheckpoint(
             _childFirstCheckpoint(),
-            _buildPaymentInclusionProof(0, emptyPath),
+            _buildPaymentInclusionProof(CHILD_GRANT_INDEX, emptyPath),
             IDTIMESTAMP_CHILD,
             child
         );
@@ -184,6 +193,28 @@ contract UnivocityGrantLonePeakTest is UnivocityTestHelper {
         assertEq(univocity.logConfig(CHILD_LOG_ID).authLogId, AUTHORITY_LOG_ID);
     }
 
+    /// @notice Fails closed: the -01 leaf binds its node index (protocol
+    ///    ADR-0072 D1). The grant is the owner's lone height-0 peak at index
+    ///    3; presented with an empty path at any other index, the contract
+    ///    builds a different leaf and refuses it. Under -00 the index never
+    ///    entered an empty-path check.
+    function test_lonePeakGrant_emptyPath_wrongIndex_reverts() public {
+        PublishGrant memory child = _childGrant();
+        _seedOwnerThreeLeaves(
+            _leafCommitment(CHILD_GRANT_INDEX, IDTIMESTAMP_CHILD, child)
+        );
+
+        bytes32[] memory emptyPath;
+        vm.expectRevert(IUnivocityErrors.InvalidPaymentReceipt.selector);
+        univocity.publishCheckpoint(
+            _childFirstCheckpoint(),
+            _buildPaymentInclusionProof(0, emptyPath),
+            IDTIMESTAMP_CHILD,
+            child
+        );
+        assertFalse(univocity.isLogInitialized(CHILD_LOG_ID));
+    }
+
     /// @notice Fails closed: empty path whose leaf is NOT the owner's height-0
     ///    peak. The owner's last leaf is some other log's grant.
     function test_emptyPath_leafNotThePeak_reverts() public {
@@ -193,7 +224,7 @@ contract UnivocityGrantLonePeakTest is UnivocityTestHelper {
         vm.expectRevert(IUnivocityErrors.InvalidPaymentReceipt.selector);
         univocity.publishCheckpoint(
             _childFirstCheckpoint(),
-            _buildPaymentInclusionProof(0, emptyPath),
+            _buildPaymentInclusionProof(CHILD_GRANT_INDEX, emptyPath),
             IDTIMESTAMP_CHILD,
             _childGrant()
         );
@@ -216,7 +247,7 @@ contract UnivocityGrantLonePeakTest is UnivocityTestHelper {
         vm.expectRevert(IUnivocityErrors.InvalidPaymentReceipt.selector);
         univocity.publishCheckpoint(
             _childFirstCheckpoint(),
-            _buildPaymentInclusionProof(0, emptyPath),
+            _buildPaymentInclusionProof(CHILD_GRANT_INDEX, emptyPath),
             IDTIMESTAMP_CHILD,
             _childGrant()
         );
@@ -228,7 +259,9 @@ contract UnivocityGrantLonePeakTest is UnivocityTestHelper {
     ///    Here the attacker asks for an AUTH log where the owner granted DATA.
     function test_emptyPath_escalatedGrant_reverts() public {
         PublishGrant memory child = _childGrant();
-        _seedOwnerThreeLeaves(_leafCommitment(IDTIMESTAMP_CHILD, child));
+        _seedOwnerThreeLeaves(
+            _leafCommitment(CHILD_GRANT_INDEX, IDTIMESTAMP_CHILD, child)
+        );
 
         PublishGrant memory escalated = child;
         escalated.grant = GRANT_ROOT;
@@ -238,7 +271,7 @@ contract UnivocityGrantLonePeakTest is UnivocityTestHelper {
         vm.expectRevert(IUnivocityErrors.InvalidPaymentReceipt.selector);
         univocity.publishCheckpoint(
             _childFirstCheckpoint(),
-            _buildPaymentInclusionProof(0, emptyPath),
+            _buildPaymentInclusionProof(CHILD_GRANT_INDEX, emptyPath),
             IDTIMESTAMP_CHILD,
             escalated
         );
@@ -249,13 +282,15 @@ contract UnivocityGrantLonePeakTest is UnivocityTestHelper {
     ///    grant cannot be replayed under a different one.
     function test_emptyPath_wrongIdtimestamp_reverts() public {
         PublishGrant memory child = _childGrant();
-        _seedOwnerThreeLeaves(_leafCommitment(IDTIMESTAMP_CHILD, child));
+        _seedOwnerThreeLeaves(
+            _leafCommitment(CHILD_GRANT_INDEX, IDTIMESTAMP_CHILD, child)
+        );
 
         bytes32[] memory emptyPath;
         vm.expectRevert(IUnivocityErrors.InvalidPaymentReceipt.selector);
         univocity.publishCheckpoint(
             _childFirstCheckpoint(),
-            _buildPaymentInclusionProof(0, emptyPath),
+            _buildPaymentInclusionProof(CHILD_GRANT_INDEX, emptyPath),
             bytes8(uint64(0xdead)),
             child
         );

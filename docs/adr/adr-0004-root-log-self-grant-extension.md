@@ -57,7 +57,7 @@ grant (inclusion proof against the root log itself).
 3. **Single special case: first checkpoint ever.** The only remaining
    special case is the **creation** of the root (no log exists yet). That
    still requires the bootstrap key (receipt signer) and a self-inclusion proof
-   (index 0; path length up to MAX_HEIGHT, new tree). After that, the root exists with
+   (index 0; path bounded at 62 (PathTooLong, protocol ADR-0072 D10.4; superseded: was MAX_HEIGHT), new tree). After that, the root exists with
    `authLogId = rootLogId`, and all further extensions (root and non-root)
    use the same rule: grant from the log’s authLogId.
 
@@ -143,7 +143,7 @@ grant (inclusion proof against the root log itself).
   root extension requires grant in root (inclusion proof); bootstrap only for
   first checkpoint ever.
 - **Contract:** `_verifyInclusionGrant` would drop the “if root, check
-  bootstrap and require index 0 (path length up to MAX_HEIGHT)” branch for extension; add root to the
+  bootstrap and require index 0 (path bounded at 62; superseded: was MAX_HEIGHT)” branch for extension; add root to the
   “grant from authLogId” path with authLogId == rootLogId. Set
   `config.authLogId = logId` when creating the root in `_initializeAuthorityLog`.
 - **Tests and docs:** Root extension tests would use inclusion proofs against

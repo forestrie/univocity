@@ -41,7 +41,7 @@ contract UnivocityGrantRequirementsTest is UnivocityTestHelper {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceipt(_toAcc(leaf0));
         vm.expectRevert(
@@ -66,7 +66,7 @@ contract UnivocityGrantRequirementsTest is UnivocityTestHelper {
         PublishGrant memory g = _publishGrant(
             AUTHORITY_LOG_ID, GF_CREATE | GF_AUTH, 0, 0, 0, bytes32(0), ""
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceipt(_toAcc(leaf0));
         vm.expectRevert(
@@ -96,7 +96,7 @@ contract UnivocityGrantRequirementsTest is UnivocityTestHelper {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceipt(_toAcc(leaf0));
         vm.expectRevert(
@@ -125,8 +125,9 @@ contract UnivocityGrantRequirementsTest is UnivocityTestHelper {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g0);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g0);
         bytes32 leaf1 = _leafCommitment(
+            1,
             IDTIMESTAMP_AUTH,
             _publishGrant(
                 AUTHORITY_LOG_ID, GRANT_ROOT, GC_AUTH_LOG, 0, 0, bytes32(0), ""
@@ -172,7 +173,7 @@ contract UnivocityGrantRequirementsTest is UnivocityTestHelper {
     ///    GrantRequirement(GF_CREATE | GC_AUTH_LOG | GC_DATA_LOG). GrantData
     ///    must be signer key so signature verification runs before grant check.
     function test_newLogGrant_GF_CREATE_required_reverts() public {
-        bytes32 newLogId = keccak256("new-data-log");
+        bytes32 newLogId = bytes32(uint256(keccak256("new-data-log")) >> 128);
         PublishGrant memory gNoCreate = _publishGrant(
             newLogId,
             GF_EXTEND | GF_DATA,
@@ -213,7 +214,7 @@ contract UnivocityGrantRequirementsTest is UnivocityTestHelper {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g0);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g0);
         ConsistencyReceipt memory consistency0 =
             _buildConsistencyReceipt(_toAcc(leaf0));
         fresh.publishCheckpoint(

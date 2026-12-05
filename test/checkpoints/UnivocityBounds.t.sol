@@ -27,7 +27,7 @@ contract UnivocityBoundsTest is UnivocityTestHelper {
     {
         ImutableUnivocity fresh =
             new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
-        bytes32 logId = keccak256("other-target");
+        bytes32 logId = bytes32(uint256(keccak256("other-target")) >> 128);
         PublishGrant memory g0 = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -37,7 +37,7 @@ contract UnivocityBoundsTest is UnivocityTestHelper {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g0);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g0);
         ConsistencyReceipt memory consistency0 =
             _buildConsistencyReceipt(_toAcc(leaf0));
         fresh.publishCheckpoint(
@@ -56,6 +56,7 @@ contract UnivocityBoundsTest is UnivocityTestHelper {
         ConsistencyReceipt memory consistency1 = _buildConsistencyReceipt1To3(
             leaf0,
             _leafCommitment(
+                1,
                 IDTIMESTAMP_TEST,
                 _publishGrant(
                     logId,
@@ -81,8 +82,8 @@ contract UnivocityBoundsTest is UnivocityTestHelper {
             AUTHORITY_LOG_ID,
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf1 = _leafCommitment(IDTIMESTAMP_TEST, grantEnd1);
-        bytes32 firstAuthorityLeaf = _leafCommitment(IDTIMESTAMP_AUTH, g0);
+        bytes32 leaf1 = _leafCommitment(1, IDTIMESTAMP_TEST, grantEnd1);
+        bytes32 firstAuthorityLeaf = _leafCommitment(0, IDTIMESTAMP_AUTH, g0);
         bytes32[] memory pathForRoi = _path1(firstAuthorityLeaf);
         _publishFirstToTestLogWithGrant(
             fresh, keccak256("peak1"), logId, grantEnd1, leaf1, pathForRoi
@@ -119,7 +120,7 @@ contract UnivocityBoundsTest is UnivocityTestHelper {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g0);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g0);
         ConsistencyReceipt memory consistency0 =
             _buildConsistencyReceipt(_toAcc(leaf0));
         fresh.publishCheckpoint(
@@ -196,7 +197,7 @@ contract UnivocityBoundsTest is UnivocityTestHelper {
             bytes32(0),
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf0 = _leafCommitment(IDTIMESTAMP_AUTH, g0);
+        bytes32 leaf0 = _leafCommitment(0, IDTIMESTAMP_AUTH, g0);
         ConsistencyReceipt memory consistency0 =
             _buildConsistencyReceipt(_toAcc(leaf0));
         fresh.publishCheckpoint(
@@ -214,7 +215,7 @@ contract UnivocityBoundsTest is UnivocityTestHelper {
             AUTHORITY_LOG_ID,
             abi.encodePacked(KS256_SIGNER)
         );
-        bytes32 leaf1 = _leafCommitment(IDTIMESTAMP_TEST, g);
+        bytes32 leaf1 = _leafCommitment(1, IDTIMESTAMP_TEST, g);
         ConsistencyReceipt memory consistency1to3 =
             _buildConsistencyReceipt1To3(leaf0, leaf1);
         PublishGrant memory g1 = _publishGrant(
