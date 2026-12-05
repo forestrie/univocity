@@ -711,16 +711,20 @@ function readReceiptHeader(bytes memory protectedHeader, int64 label)
 }
 
 /// @notice The header every Forestrie receipt carries, read without the
-///    walk: {1: alg, 395: 3, -65933: tree-size-2}, the shape ADR-0075 D4
-///    keeps (ES256 at size 8 is a3012619018b033a0001018c08). `hit` is
-///    false for any other header, which the caller then walks.
+///    label walk: {1: alg, 395: 3, -65933: tree-size-2}, the shape
+///    ADR-0075 D4 keeps (ES256 at size 8 is a3012619018b033a0001018c08),
+///    or the same with CWT Claims under label 15 (RFC 9943 section 6),
+///    whose value is stepped over (stepOver). `hit` is false for any
+///    other header, which the caller then walks.
 /// @dev A hit is a header the walk accepts with these values and no
-///    revert: a definite map of three in shortest form, its labels the
-///    shortest encodings of 1, 395 and -65933 in bytewise order, and the
-///    map filling the header. alg is an integer whose head carries at
-///    most 4 bytes, so it is within int64 whatever its form (ADR-0075 D3
-///    reads it by value); vds is the one byte 03; tree-size-2 is an
-///    unsigned integer of any head width. Every byte the match reads is
+///    revert: a definite map of three or four in shortest form, its
+///    labels the shortest encodings of 1, (15,) 395 and -65933 in
+///    bytewise order, and the map filling the header. alg is an integer
+///    whose head carries at most 4 bytes, so it is within int64 whatever
+///    its form (ADR-0075 D3 reads it by value); vds is the one byte 03;
+///    tree-size-2 is an unsigned integer of any head width. label 15's
+///    value is stepped over as the walk steps over it, at the same point,
+///    so it reverts as the walk would. Every byte the match reads is
 ///    within the header: the end it computes must equal the header's.
 /// @return hit Whether the header has this shape.
 /// @return alg The algorithm under label 1, when it does.
@@ -729,38 +733,55 @@ function readForestrieHeader(bytes memory header)
     pure
     returns (bool hit, int64 alg, uint64 size)
 {
+    uint256 off;
+    bool claims;
     assembly ("memory-safe") {
         let p := add(header, 0x20)
         let w := mload(p)
         let c := byte(2, w)
         let info := and(c, 0x1f)
-        // a3 01, then alg: major type 0 or 1, additional information
-        // below 27.
-        if and(eq(shr(240, w), 0xa301), and(lt(c, 0x40), lt(info, 27))) {
+        // a3 01 or a4 01, then alg: major type 0 or 1, additional
+        // information below 27. With a4, label 15 must follow.
+        if and(
+            or(eq(shr(240, w), 0xa301), eq(shr(240, w), 0xa401)),
+            and(lt(c, 0x40), lt(info, 27))
+        ) {
             let width := 0
             let arg := info
             if gt(info, 23) {
                 width := shl(sub(info, 24), 1)
                 arg := shr(sub(256, shl(3, width)), shl(24, w))
             }
-            // 19 01 8b 03 (vds 3), 3a 00 01 01 8c (tree-size-2), then
-            // an unsigned integer head that ends the header.
-            let q := add(add(p, 3), width)
-            let r := mload(q)
-            let s := byte(9, r)
-            if and(eq(shr(184, r), 0x19018b033a0001018c), lt(s, 0x1c)) {
-                let sw := 0
-                let sv := s
-                if gt(s, 23) {
-                    sw := shl(sub(s, 24), 1)
-                    sv := shr(sub(256, shl(3, sw)), shl(80, r))
+            alg := arg
+            if gt(c, 0x1f) { alg := not(arg) }
+            off := add(3, width)
+            claims := eq(shr(248, w), 0xa4)
+            if claims {
+                off := 0
+                if eq(byte(0, mload(add(add(p, 3), width))), 0x0f) {
+                    off := add(4, width)
                 }
-                if eq(add(add(q, 10), sw), add(p, mload(header))) {
-                    hit := 1
-                    alg := arg
-                    if gt(c, 0x1f) { alg := not(arg) }
-                    size := sv
-                }
+            }
+        }
+    }
+    if (off == 0) return (false, 0, 0);
+    if (claims) off = stepOver(header, off, header.length);
+    assembly ("memory-safe") {
+        let p := add(header, 0x20)
+        // 19 01 8b 03 (vds 3), 3a 00 01 01 8c (tree-size-2), then an
+        // unsigned integer head that ends the header.
+        let r := mload(add(p, off))
+        let s := byte(9, r)
+        if and(eq(shr(184, r), 0x19018b033a0001018c), lt(s, 0x1c)) {
+            let sw := 0
+            let sv := s
+            if gt(s, 23) {
+                sw := shl(sub(s, 24), 1)
+                sv := shr(sub(256, shl(3, sw)), shl(80, r))
+            }
+            if eq(add(add(off, 10), sw), mload(header)) {
+                hit := 1
+                size := sv
             }
         }
     }

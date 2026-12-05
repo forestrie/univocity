@@ -55,8 +55,23 @@ contract ForestrieHeaderMatchTest is Test {
         return abi.encodePacked(first, arg);
     }
 
+    /// @dev A header the match takes, the walk accepts with the same
+    ///    values; a header the match reverts on (label 15's value), the
+    ///    walk reverts on with the same error.
     function _assertAgrees(bytes memory header) internal view {
-        (bool hit, int64 alg, uint64 size) = h.matched(header);
+        bool hit;
+        int64 alg;
+        uint64 size;
+        try h.matched(header) returns (bool hit_, int64 alg_, uint64 size_) {
+            (hit, alg, size) = (hit_, alg_, size_);
+        } catch (bytes memory err) {
+            try h.walked(header) {
+                assertTrue(false, "walk accepted what the match refused");
+            } catch (bytes memory walkErr) {
+                assertEq(err, walkErr);
+            }
+            return;
+        }
         if (!hit) return;
         (bool found, int64 alg2, uint64 size2) = h.walked(header);
         assertTrue(found);
@@ -96,8 +111,47 @@ contract ForestrieHeaderMatchTest is Test {
         _assertAgrees(abi.encodePacked(header, tail));
     }
 
+    function test_cwtClaimsHeader_matches() public view {
+        bytes memory header = abi.encodePacked(
+            hex"a401260f",
+            hex"a3",
+            hex"0176",
+            "https://issuer.example",
+            hex"026c",
+            "subject-0001",
+            hex"061a6553f100",
+            hex"19018b033a0001018c08"
+        );
+        (bool hit, int64 alg, uint64 size) = h.matched(header);
+        assertTrue(hit);
+        assertEq(alg, ALG_ES256);
+        assertEq(size, 8);
+        _assertAgrees(header);
+    }
+
+    function testFuzz_claimsAgreeWithWalk(
+        bytes memory claims,
+        uint8 sizeInfo,
+        uint64 sizeArg
+    ) public view {
+        _assertAgrees(
+            abi.encodePacked(
+                hex"a401260f",
+                claims,
+                hex"19018b033a0001018c",
+                _head(0, sizeInfo, sizeArg)
+            )
+        );
+        _assertAgrees(
+            abi.encodePacked(
+                hex"a401260fa2", claims, hex"19018b033a0001018c08"
+            )
+        );
+    }
+
     function testFuzz_anyBytesAgreeWithWalk(bytes memory header) public view {
         _assertAgrees(header);
         _assertAgrees(abi.encodePacked(hex"a301", header));
+        _assertAgrees(abi.encodePacked(hex"a401260f", header));
     }
 }
