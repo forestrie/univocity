@@ -120,7 +120,10 @@ library LibRootBootstrap {
     ///    and is not yet bootstrapped, fixing B's set-once root at A's
     ///    log id. Procedure: bootstrap each instance straight after its
     ///    deploy; if a replay lands, redeploy with a new salt and repin
-    ///    the Doppler secrets.
+    ///    the Doppler secrets. The redeploy holds for ES256 (CREATE from
+    ///    an EOA) only: the Safe path deploys through the public
+    ///    CreateCall, so anyone can deploy first (deployments/safe/
+    ///    README.md).
     /// @param instance The ImutableUnivocity the root is for; its address
     ///    gives the root log id.
     /// @param grantData The bootstrap key the instance was deployed with:

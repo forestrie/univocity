@@ -95,8 +95,21 @@ window does not close.
 
 Bootstrap each instance straight after its deploy, and leave no
 deployed instance un-bootstrapped while another instance's approval is
-public. If a replay lands, redeploy with a new salt and repin the Doppler
-secrets to the new address.
+public.
+
+That is the whole mitigation on this path, and it leaves a gap. The
+deploy batch CALLs Safe's CreateCall, so the CREATE2 deployer is the
+public CreateCall contract, not the Safe. The deploy data and the salt
+are public (the batch is posted to the Safe Transaction Service before
+the owners sign, and the default salt can be computed by anyone), so
+anyone can deploy the instance first and publish another instance's
+approved root to it in one transaction. There is then no window to
+bootstrap in, and redeploying with a new salt fails the same way each
+time the new batch is proposed. The ES256 path deploys by CREATE from
+an EOA and does not have this gap; the redeploy remedy of V48 holds
+there only. V48 accepts the replay for the -01 Base Sepolia deploys,
+and the single-MultiSend fix (FOR-790) is still a CALL to CreateCall,
+so it has the same gap until the deploy stops being open to anyone.
 
 ## Artifacts
 
