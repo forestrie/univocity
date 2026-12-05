@@ -454,7 +454,9 @@ contract CoseCborAssemblyDifferentialTest is Test {
         view
     {
         Rng memory g = Rng(seed);
-        bytes memory alg = _head(g, algByte % 2, _r(g) % 2 ** 32);
+        // Half the draws span 2^64, so 8-byte heads beyond int64 occur.
+        uint256 algArg = _r(g) % 2 == 0 ? _r(g) % 2 ** 32 : _r(g) % 2 ** 64;
+        bytes memory alg = _head(g, algByte % 2, algArg);
         bytes memory header = abi.encodePacked(
             hex"a401",
             alg,
