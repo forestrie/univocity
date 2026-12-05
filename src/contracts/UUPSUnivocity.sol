@@ -17,6 +17,8 @@ import {
 /// @dev Extends _Univocity; uses OpenZeppelin Initializable and UUPSUpgradeable.
 ///    Deploy via ERC1967Proxy with initialize(alg, key, upgradeAdmin) as _data.
 ///    Bootstrap must be set before the root log is established (plan 0027).
+///    The root log id derives from the proxy's address, which is
+///    address(this) when called through it, not the implementation's.
 contract UUPSUnivocity is _Univocity, Initializable, UUPSUpgradeable {
     /// @dev Caller is not the upgrade admin.
     error UUPSUnivocityUnauthorizedUpgrade(address caller);

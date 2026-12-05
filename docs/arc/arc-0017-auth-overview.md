@@ -3,7 +3,7 @@ id: arc-0017-auth-overview
 title: Authorization model overview
 status: accepted
 created: 2026-02-23
-updated: 2026-11-27
+updated: 2026-12-05
 decisions: [arc-0017-log-hierarchy-and-authority, ARC-0016, ADR-0004]
 refs: ["canopy:docs/grants.md"]
 ---
@@ -80,7 +80,7 @@ flowchart LR
 
 | Target | Owner (where grant is verified) | Signer (who must sign receipt) |
 |--------|--------------------------------|--------------------------------|
-| **Root, first checkpoint** | — (self-inclusion in new tree, index 0) | **Bootstrap key** (prevents front-running) |
+| **Root, first checkpoint** | — (self-inclusion in new tree, index 0; `logId` derived from the instance address) | **Bootstrap key** (prevents front-running) |
 | **Root, later** | Root (self) | Root’s stored root key |
 | **Child auth, first** | Parent log | Key that will become root (stored) |
 | **Child auth, later** | Parent log | Child’s stored root key |
@@ -89,8 +89,13 @@ flowchart LR
 
 **Rule 1 (bootstrap):** Root’s first checkpoint is the one case with no
 prior log; grant is self-inclusion. The signer constraint is **bootstrap
-key** so only that identity can establish the root. After that, root
-behaves like any other log (grant in self, signer = root’s root key).
+key** so only that identity can establish the root. The grant’s `logId`
+must be the id derived from the instance’s own address, its first 16
+bytes left-padded to 32 (`RootLogIdNotDerived`; protocol
+[log authority and grants §1.1](https://github.com/forestrie/protocol/blob/main/spec/log-authority-and-grants.md)),
+so a root approved for one instance cannot bootstrap another that shares
+its bootstrap key. After that, root behaves like any other log (grant in
+self, signer = root’s root key).
 
 **Rules 4 & 5:** Grant bounds (minGrowth, maxHeight) and receipt
 signature verification complete the model. No role for `msg.sender`.
@@ -187,7 +192,7 @@ flowchart TB
 
 | Rule | What it does |
 |------|----------------|
-| **1** | Root’s first: self-inclusion + receipt signer = bootstrap key. Submission permissionless. |
+| **1** | Root’s first: self-inclusion + `logId` derived from the instance address + receipt signer = bootstrap key. Submission permissionless. |
 | **2** | Grant = inclusion proof in target log’s owner (authLogId). |
 | **3** | First checkpoint to new log needs ownerLogId and inclusion in that owner. |
 | **4** | Grant bounds: minGrowth, maxHeight (size-only). |
@@ -264,7 +269,7 @@ sequenceDiagram
     Op->>Op: Build consistency receipt tree size 1 index 0
     Op->>Op: Sign receipt with bootstrap key
     Op->>C: publishCheckpoint with self-inclusion GF_CREATE or GF_AUTH_LOG GC_AUTH_LOG grantData bootstrap key bytes
-    C->>C: Verify self-inclusion and signer and grantData equals bootstrap key
+    C->>C: Verify self-inclusion, logId derived from instance address, signer, grantData equals bootstrap key
     C-->>Op: Root created rootLogId set, Initialized emitted
 ```
 

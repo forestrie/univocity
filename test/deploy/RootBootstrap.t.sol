@@ -108,7 +108,7 @@ contract RootBootstrapTest is Test {
         es256Y = bytes32(y);
     }
 
-    // === Root log id: derived from the instance address (V47) ===
+    // === Root log id: derived from the instance address ===
 
     /// @dev The -00 ES256 instance's address, first byte 0xb5 (bit 127 of
     ///    the derived id set), and the UUID its README gives for it.

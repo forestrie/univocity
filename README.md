@@ -23,7 +23,11 @@ the full description and diagrams.
    The publish supplies a **grant**: an inclusion proof in the target log’s
    **owner** (the log against which the grant is verified). For the root’s
    first checkpoint there is no prior owner, so the grant is self-inclusion
-   (index 0). For any other log, the owner is that log’s `authLogId` (root →
+   (index 0), and its `logId` must be the id derived from the instance’s
+   own address: the first 16 bytes, left-padded to 32 (protocol
+   [log authority and grants §1.1](https://github.com/forestrie/protocol/blob/main/spec/log-authority-and-grants.md)).
+   A root approved for one instance therefore bootstraps no other. For any
+   other log, the owner is that log’s `authLogId` (root →
    self; child authority → parent; data log → owning authority). The grant
    leaf encodes bounds (minGrowth, maxHeight) and flags (e.g. GF_CREATE,
    GF_EXTEND). First checkpoint to a new log requires `ownerLogId` in the

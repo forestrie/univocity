@@ -83,33 +83,22 @@ Safe approves depends on the root log id (derived from the instance
 address), the Safe and the protected header. It is per instance, and fixed
 once the address is predicted.
 
-## Replay between deploy and bootstrap
+## Root bound to the instance
 
-The root receipt names no instance, and `publishCheckpoint` is open to
-any caller. A bootstrap approval or signature already made for one
-instance, and for a signer another instance shares, can be sent to that
-other instance while it is deployed and not yet bootstrapped. It then
-fixes that instance's set-once root at the wrong log id, and its own
-bootstrap reverts. Safe `signMessage` approvals are permanent, so the
-window does not close.
+The -00 instance above predates this check. The root receipt names no instance, `publishCheckpoint` is open to any
+caller, and Safe `signMessage` approvals are permanent, but the
+contract binds the root to the instance: on its first checkpoint it
+refuses a root grant whose log id is not derived from its own address
+(`RootLogIdNotDerived`; protocol
+[spec/log-authority-and-grants.md](https://github.com/forestrie/protocol/blob/main/spec/log-authority-and-grants.md) section 1.1).
+A root the Safe approves for one instance therefore bootstraps that
+instance and no other, so instances may share the Safe, and deploy and
+bootstrap stay separate steps.
 
-Bootstrap each instance straight after its deploy, and leave no
-deployed instance un-bootstrapped while another instance's approval is
-public.
-
-That is the whole mitigation on this path, and it leaves a gap. The
-deploy batch CALLs Safe's CreateCall, so the CREATE2 deployer is the
-public CreateCall contract, not the Safe. The deploy data and the salt
-are public (the batch is posted to the Safe Transaction Service before
-the owners sign, and the default salt can be computed by anyone), so
-anyone can deploy the instance first and publish another instance's
-approved root to it in one transaction. There is then no window to
-bootstrap in, and redeploying with a new salt fails the same way each
-time the new batch is proposed. The ES256 path deploys by CREATE from
-an EOA and does not have this gap; the redeploy remedy of V48 holds
-there only. V48 accepts the replay for the -01 Base Sepolia deploys,
-and a single MultiSend per instance is still a CALL to CreateCall, so
-it has the same gap until the deploy stops being open to anyone.
+The deploy batch CALLs Safe's CreateCall, and the deploy data and the
+salt are public, so anyone can deploy the instance before the Safe
+does. That instance has the same address, code and bootstrap key, and
+only the root the Safe approves for it bootstraps it.
 
 ## Artifacts
 
