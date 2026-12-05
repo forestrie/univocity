@@ -18,7 +18,7 @@ import {ALG_ES256, ALG_KS256} from "@univocity/cosecbor/constants.sol";
 ///    62 bound). The grant's logId must be the id derived from this
 ///    instance's address, its first 16 bytes left-padded to 32
 ///    (RootLogIdNotDerived; protocol spec/log-authority-and-grants.md
-///    section 1.1), so a root approval bootstraps one instance only. The
+///    section 1.1 once FOR-792 adds the derivation text), so a root approval bootstraps one instance only. The
 ///    signer key is supplied in grantData (verify-only; no
 ///    on-chain recovery). For the root's first checkpoint that key must match
 ///    the bootstrap key and grantData must equal bootstrap key bytes (prevents
