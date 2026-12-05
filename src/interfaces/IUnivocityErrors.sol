@@ -26,6 +26,11 @@ interface IUnivocityErrors {
     /// @notice Root's first checkpoint: grantData bytes must equal bootstrap
     ///    key (wrong key supplied).
     error GrantDataMustMatchBootstrap();
+    /// @notice Root's first checkpoint: the root grant's logId is not the
+    ///    id derived from this instance's own address (its first 16 bytes,
+    ///    left-padded to 32), so a root approved for another instance
+    ///    cannot set this one's root.
+    error RootLogIdNotDerived(bytes32 expected, bytes32 given);
 
     // Log state
     error LogNotFound(bytes32 logId);

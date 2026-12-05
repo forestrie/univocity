@@ -18,10 +18,11 @@ import {
 import {hashPosPair64} from "@univocity/algorithms/binUtils.sol";
 import {peaks} from "@univocity/algorithms/peaks.sol";
 import {LibLeafEncoding} from "@univocity/algorithms/lib/LibLeafEncoding.sol";
+import {InstanceAtRootLogId} from "../shared/InstanceAtRootLogId.sol";
 
 /// @notice Handler for invariant tests:
 ///    only bootstrap actions with valid accumulators
-contract UnivocityHandler is Test {
+contract UnivocityHandler is Test, InstanceAtRootLogId {
     ImutableUnivocity public univocity;
 
     address public bootstrap;
@@ -37,9 +38,8 @@ contract UnivocityHandler is Test {
         bootstrap = address(0xB007);
         ks256Signer = vm.addr(SIGNER_PK);
         rootLogId = bytes32(uint256(keccak256("authority")) >> 128);
-        vm.prank(bootstrap);
         univocity =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(ks256Signer));
+            _imutableAt(rootLogId, ALG_KS256, abi.encodePacked(ks256Signer));
     }
 
     function initialize() external {

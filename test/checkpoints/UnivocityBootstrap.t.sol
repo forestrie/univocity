@@ -64,4 +64,39 @@ contract UnivocityBootstrapTest is UnivocityTestHelper {
         );
         assertEq(univocity.rootLogId(), AUTHORITY_LOG_ID);
     }
+
+    // === Root log id bound to the instance address ===
+
+    /// @notice A root grant whose logId is not the one derived from the
+    ///    instance's own address is refused, though the bootstrap key
+    ///    signed it, and the root stays unset.
+    function testFuzz_bootstrap_firstCheckpoint_rootLogIdNotDerived_reverts(uint128 id)
+        public
+    {
+        bytes32 expected = _rootLogIdOf(address(univocity));
+        bytes32 given = bytes32(uint256(id));
+        vm.assume(given != expected);
+        PublishGrant memory g = _publishGrant(
+            given,
+            GRANT_ROOT,
+            GC_AUTH_LOG,
+            0,
+            0,
+            bytes32(0),
+            abi.encodePacked(KS256_SIGNER)
+        );
+        ConsistencyReceipt memory consistency = _buildConsistencyReceipt(
+            _toAcc(_leafCommitment(0, IDTIMESTAMP_AUTH, g))
+        );
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IUnivocityErrors.RootLogIdNotDerived.selector, expected, given
+            )
+        );
+        univocity.publishCheckpoint(
+            consistency, _emptyInclusionProof(), IDTIMESTAMP_AUTH, g
+        );
+        assertEq(univocity.rootLogId(), bytes32(0));
+    }
 }

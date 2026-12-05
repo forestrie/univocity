@@ -25,8 +25,7 @@ contract UnivocityBoundsTest is UnivocityTestHelper {
     function test_publishCheckpoint_revertsWhenSizeWouldExceedMaxHeight()
         public
     {
-        ImutableUnivocity fresh =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity fresh = _deployUnivocityKS256();
         bytes32 logId = bytes32(uint256(keccak256("other-target")) >> 128);
         PublishGrant memory g0 = _publishGrant(
             AUTHORITY_LOG_ID,
@@ -109,8 +108,7 @@ contract UnivocityBoundsTest is UnivocityTestHelper {
     function test_publishCheckpoint_revertsWhenSizeExceedsReceiptMaxHeight()
         public
     {
-        ImutableUnivocity fresh =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity fresh = _deployUnivocityKS256();
         PublishGrant memory g0 = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -186,8 +184,7 @@ contract UnivocityBoundsTest is UnivocityTestHelper {
     /// @notice Rule 4 / grant exhaustion: Once log size reaches maxHeight,
     ///    grant is exhausted; next publish reverts.
     function test_rule4_grantExhausted_whenSizeReachesMaxHeight() public {
-        ImutableUnivocity fresh =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity fresh = _deployUnivocityKS256();
         PublishGrant memory g0 = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,

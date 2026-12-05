@@ -44,8 +44,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     function test_firstCheckpoint_revertsIfReceiptMmrIndexNotZero() public {
         // New API has no receiptMmrIndex; first leaf must equal leafCommitment.
         // So we use wrong leaf in accumulator => InvalidReceiptInclusionProof.
-        ImutableUnivocity fresh =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity fresh = _deployUnivocityKS256();
         PublishGrant memory g = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -69,9 +68,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     function test_firstCheckpoint_revertsWhenPathEmptyAndIndexNonZero()
         public
     {
-        ImutableUnivocity fresh = new ImutableUnivocity(
-            ALG_KS256, abi.encodePacked(KS256_SIGNER)
-        );
+        ImutableUnivocity fresh = _deployUnivocityKS256();
         PublishGrant memory g = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -98,8 +95,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     function test_firstCheckpoint_grantPathPastBound_revertsPathTooLong()
         public
     {
-        ImutableUnivocity fresh =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity fresh = _deployUnivocityKS256();
         PublishGrant memory g = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -171,8 +167,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
 
     /// @notice First checkpoint (root) with empty path emits grantIndex 0.
     function test_firstCheckpoint_emitsPaymentIndexZeroWhenPathEmpty() public {
-        ImutableUnivocity fresh =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity fresh = _deployUnivocityKS256();
         PublishGrant memory g = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -218,8 +213,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
 
     /// @notice Phase F D.5: Create child authority; config has kind=Authority, authLogId=parent.
     function test_hierarchy_createChildAuthority_setsConfig() public {
-        ImutableUnivocity fresh =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity fresh = _deployUnivocityKS256();
         bytes32 childId = bytes32(uint256(keccak256("child-authority")) >> 128);
         PublishGrant memory g0 = _publishGrant(
             AUTHORITY_LOG_ID,
@@ -279,8 +273,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     }
 
     function test_firstPublish_emitsInitialized() public {
-        ImutableUnivocity newUnivocity =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity newUnivocity = _deployUnivocityKS256();
         PublishGrant memory g = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -307,8 +300,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     }
 
     function test_firstPublish_revertsIfReceiptEmpty() public {
-        ImutableUnivocity newUnivocity =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity newUnivocity = _deployUnivocityKS256();
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceipt(_toAcc(keccak256("peak")));
         PublishGrant memory g = _publishGrant(
@@ -338,8 +330,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     {
         // Receipt built for authority log; grant targets other-log so
         // first leaf != leafCommitment(IDTIMESTAMP_AUTH, g) => inclusion fails.
-        ImutableUnivocity fresh =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity fresh = _deployUnivocityKS256();
         bytes32 otherLogId = bytes32(uint256(keccak256("other-log")) >> 128);
         PublishGrant memory gAuthority = _publishGrant(
             AUTHORITY_LOG_ID,
@@ -373,8 +364,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     function test_firstCheckpoint_revertsIfAccumulatorDoesNotContainReceipt()
         public
     {
-        ImutableUnivocity fresh =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity fresh = _deployUnivocityKS256();
         PublishGrant memory g = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -394,8 +384,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     }
 
     function test_firstCheckpoint_succeedsFromNonBootstrapSender() public {
-        ImutableUnivocity fresh =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity fresh = _deployUnivocityKS256();
         PublishGrant memory g = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -421,8 +410,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     function test_firstCheckpoint_authorityFirstLeafMatchesAdr0030Formula()
         public
     {
-        ImutableUnivocity fresh =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity fresh = _deployUnivocityKS256();
         PublishGrant memory g = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -941,8 +929,8 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
         );
         leaf0 = _leafCommitment(0, idtimestampBe, g);
         consistency = _buildConsistencyReceiptES256(_toAcc(leaf0), es256Pk);
-        vm.prank(BOOTSTRAP);
-        univocity = new ImutableUnivocity(ALG_ES256, abi.encodePacked(kx, ky));
+        univocity =
+            _imutableAt(AUTHORITY_LOG_ID, ALG_ES256, abi.encodePacked(kx, ky));
         univocity.publishCheckpoint(
             consistency, _emptyInclusionProof(), idtimestampBe, g
         );
@@ -1012,8 +1000,8 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
         );
         leaf0 = _leafCommitment(0, idtimestampBe, g);
         consistency = _buildConsistencyReceiptES256(_toAcc(leaf0), es256Pk);
-        vm.prank(BOOTSTRAP);
-        univocity = new ImutableUnivocity(ALG_ES256, abi.encodePacked(kx, ky));
+        univocity =
+            _imutableAt(AUTHORITY_LOG_ID, ALG_ES256, abi.encodePacked(kx, ky));
         univocity.publishCheckpoint(
             consistency, _emptyInclusionProof(), idtimestampBe, g
         );
@@ -1386,9 +1374,9 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
         bytes32 leaf0 = _leafCommitment(0, idtimestampBe, g);
         ConsistencyReceipt memory consistency =
             _buildConsistencyReceiptES256(_toAcc(leaf0), es256Pk);
-        vm.prank(BOOTSTRAP);
-        ImutableUnivocity es256Univocity =
-            new ImutableUnivocity(ALG_ES256, abi.encodePacked(pubX, pubY));
+        ImutableUnivocity es256Univocity = _imutableAt(
+            AUTHORITY_LOG_ID, ALG_ES256, abi.encodePacked(pubX, pubY)
+        );
         es256Univocity.publishCheckpoint(
             consistency, _emptyInclusionProof(), idtimestampBe, g
         );
@@ -1404,9 +1392,9 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     {
         uint256 bootstrapPk = 1;
         (uint256 pubX, uint256 pubY) = vm.publicKeyP256(bootstrapPk);
-        vm.prank(BOOTSTRAP);
-        ImutableUnivocity es256Univocity =
-            new ImutableUnivocity(ALG_ES256, abi.encodePacked(pubX, pubY));
+        ImutableUnivocity es256Univocity = _imutableAt(
+            AUTHORITY_LOG_ID, ALG_ES256, abi.encodePacked(pubX, pubY)
+        );
 
         bytes8 idtimestampBe = bytes8(0);
         PublishGrant memory g = _publishGrant(
@@ -1436,8 +1424,7 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
     function test_verifyCheckpoint_es256ReceiptOnKs256Log_revertsAlgorithmMismatch()
         public
     {
-        ImutableUnivocity ks256Univocity =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity ks256Univocity = _deployUnivocityKS256();
         PublishGrant memory g0 = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -1499,9 +1486,9 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
         bytes32[] memory accMem0 = _toAcc(leaf0);
         ConsistencyReceipt memory consistency0 =
             _buildConsistencyReceiptES256(accMem0, es256Pk);
-        vm.prank(BOOTSTRAP);
-        ImutableUnivocity es256Univocity =
-            new ImutableUnivocity(ALG_ES256, abi.encodePacked(pubX, pubY));
+        ImutableUnivocity es256Univocity = _imutableAt(
+            AUTHORITY_LOG_ID, ALG_ES256, abi.encodePacked(pubX, pubY)
+        );
         es256Univocity.publishCheckpoint(
             consistency0, _emptyInclusionProof(), idtimestampBe, g0
         );

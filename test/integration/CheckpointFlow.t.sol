@@ -18,6 +18,7 @@ import {includedRoot} from "@univocity/algorithms/includedRoot.sol";
 import {LibLeafEncoding} from "@univocity/algorithms/lib/LibLeafEncoding.sol";
 import {IUnivocityEvents} from "@univocity/interfaces/IUnivocityEvents.sol";
 import {consistentRoots} from "../algorithms/ConsistentRootsOracle.sol";
+import {InstanceAtRootLogId} from "../shared/InstanceAtRootLogId.sol";
 import {
     buildDetachedPayloadCommitment,
     verifyConsistencyProofChain
@@ -95,7 +96,7 @@ contract MultiSealReceiptHarness is Test {
 
 /// @notice Integration tests: full bootstrap, grant inclusion proof,
 ///    permissionless submission.
-contract CheckpointFlowTest is Test, IUnivocityEvents {
+contract CheckpointFlowTest is Test, InstanceAtRootLogId, IUnivocityEvents {
     ImutableUnivocity internal univocity;
     IncludedRootHarness internal includedRootHarness;
     ConsistencyCommitmentHarness internal commitmentHarness;
@@ -116,9 +117,8 @@ contract CheckpointFlowTest is Test, IUnivocityEvents {
         commitmentHarness = new ConsistencyCommitmentHarness();
         receiptHarness = new MultiSealReceiptHarness();
 
-        vm.prank(BOOTSTRAP);
         univocity =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(ks256Signer));
+            _imutableAt(rootLogId, ALG_KS256, abi.encodePacked(ks256Signer));
         // Authority log is established by first bootstrap publishCheckpoint in
         // tests that need it
     }
@@ -131,7 +131,7 @@ contract CheckpointFlowTest is Test, IUnivocityEvents {
     ///    commits to that leaf.
     function test_fullFlow_bootstrapInitializesAndPublishesAuthority() public {
         ImutableUnivocity fresh =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(ks256Signer));
+            _imutableAt(rootLogId, ALG_KS256, abi.encodePacked(ks256Signer));
         PublishGrant memory g = _publishGrant(
             rootLogId,
             GRANT_ROOT,

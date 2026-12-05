@@ -299,6 +299,16 @@ abstract contract _Univocity is IUnivocity, IUnivocityErrors {
                 revert InvalidReceiptInclusionProof();
             }
 
+            // The root log id is this instance's own: the first 16 bytes of
+            // its address, left-padded to 32. The receipt names no
+            // instance, so without this a root approved for one instance
+            // would set the root of any other sharing its bootstrap key.
+            // address(this) is the proxy when called through one.
+            bytes32 expected = bytes32(uint256(uint160(address(this)) >> 32));
+            if (logId != expected) {
+                revert RootLogIdNotDerived(expected, logId);
+            }
+
             config.initializedAt = block.number;
             config.kind = LogKind.Authority;
             config.authLogId = logId;

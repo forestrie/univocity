@@ -207,8 +207,9 @@ contract UnivocityEIP1271Test is UnivocityTestHelper {
         internal
         returns (ImutableUnivocity)
     {
-        vm.prank(BOOTSTRAP);
-        return new ImutableUnivocity(ALG_KS256, abi.encodePacked(signer));
+        return _imutableAt(
+            AUTHORITY_LOG_ID, ALG_KS256, abi.encodePacked(signer)
+        );
     }
 
     function _rootGrant(address signer)
