@@ -18,10 +18,11 @@ ADR-0076), so a -01 instance takes a new root log id.
 
 ## Root log id
 
-`BootstrapEs256Root` and `BuildEs256RootBootstrap` read the root log id
-from `ROOT_LOG_ID`: 32-byte hex, a UUID in the low 16 bytes, left-padded
-with zeros. There is no default, and the scripts refuse an id whose high
-16 bytes are not zero (`RootLogIdNotCanonical`) before building anything.
+`BootstrapEs256Root` and `BuildEs256RootBootstrap` derive the root log id
+from the instance address: its first 16 bytes, left-padded with zeros to
+32, the forest's genesis log id. Each -01 instance has its own. If
+`ROOT_LOG_ID` is set, the scripts refuse it unless it equals that
+derivation (`RootLogIdNotDerived`).
 
 ## One-shot deploy + bootstrap
 
@@ -36,7 +37,6 @@ Or step-by-step:
 ```bash
 doppler run --project univocity --config dev -- python3 scripts/deploy_imutable_es256.py
 export IMUTABLE_UNIVOCITY_ADDRESS=0x…   # from deploy output
-export ROOT_LOG_ID=0x…
 doppler run --project univocity --config dev -- python3 scripts/bootstrap_es256_root.py
 ```
 

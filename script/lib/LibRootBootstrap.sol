@@ -30,14 +30,18 @@ import {
 ///    with the bootstrap key (ES256) or have the Safe approve it (KS256,
 ///    ERC-1271). Auth model:
 ///    https://github.com/forestrie/univocity/blob/main/docs/arc/arc-0017-auth-overview.md
-/// @dev The root log id is an input. The contract refuses a grant whose
-///    log id has a non-zero high 16 bytes (GrantLogIdNotCanonical; protocol
-///    ADR-0076, amending ADR-0072 D3): a log id is a UUID in the low half,
-///    left-padded. The -00 root log id, keccak256("authority-log"), breaks
-///    that rule, so every builder here refuses such an id before building.
+/// @dev The root log id is not an input: it is derived from the instance
+///    address (plan decision V47, rootLogIdFor): the address's first 16
+///    bytes, left-padded to 32. The set-once root can then not disagree
+///    with the genesis log id the lane config derives the same way. The
+///    -01 contract refuses a grant whose log id has a non-zero high 16
+///    bytes (GrantLogIdNotCanonical; protocol ADR-0076, amending ADR-0072
+///    D3); the derivation always has a zero high half, whatever the
+///    address's first byte.
 library LibRootBootstrap {
-    /// @notice Environment variable the scripts read the root log id from,
-    ///    as 32-byte hex. There is no default.
+    /// @notice Optional environment variable carrying a root log id the
+    ///    operator expects, as 32-byte hex. The scripts refuse it unless
+    ///    it equals rootLogIdFor the instance; they never use it as the id.
     string internal constant ROOT_LOG_ID_ENV = "ROOT_LOG_ID";
 
     /// @notice idtimestamp of the root grant's leaf.
@@ -57,21 +61,28 @@ library LibRootBootstrap {
     bytes internal constant KS256_PROTECTED_HEADER =
         hex"a3013a0001010619018b033a0001018c01";
 
-    /// @notice The root log id's high 16 bytes are not zero, so the -01
-    ///    contract would refuse the payload (GrantLogIdNotCanonical).
-    error RootLogIdNotCanonical(bytes32 rootLogId);
+    /// @notice A root log id was given as input and is not the one derived
+    ///    from the instance address.
+    error RootLogIdNotDerived(bytes32 given, bytes32 expected);
 
-    /// @notice Reverts RootLogIdNotCanonical unless rootLogId's high 16
-    ///    bytes are zero.
-    function requireCanonical(bytes32 rootLogId) internal pure {
-        if (uint256(rootLogId) >> 128 != 0) {
-            revert RootLogIdNotCanonical(rootLogId);
+    /// @notice The root log id of the -01 instance at `instance`: its
+    ///    first 16 bytes, left-padded to 32 (plan decision V47).
+    function rootLogIdFor(address instance) internal pure returns (bytes32) {
+        return bytes32(uint256(uint160(instance)) >> 32);
+    }
+
+    /// @notice Reverts RootLogIdNotDerived unless `given` is
+    ///    rootLogIdFor(instance).
+    function requireDerived(address instance, bytes32 given) internal pure {
+        bytes32 expected = rootLogIdFor(instance);
+        if (given != expected) {
+            revert RootLogIdNotDerived(given, expected);
         }
     }
 
     /// @notice Builds the root's first checkpoint.
-    /// @param rootLogId The root authority log id; its high half must be
-    ///    zero.
+    /// @param instance The ImutableUnivocity the root is for; its address
+    ///    gives the root log id.
     /// @param grantData The bootstrap key the instance was deployed with:
     ///    x ‖ y for ES256, the signer address for KS256.
     /// @param protectedHeader ES256_PROTECTED_HEADER or
@@ -81,7 +92,7 @@ library LibRootBootstrap {
     /// @return sigStructure The COSE Sig_structure the signer signs:
     ///    sha256 of it for ES256, keccak256 of it for KS256.
     function build(
-        bytes32 rootLogId,
+        address instance,
         bytes memory grantData,
         bytes memory protectedHeader
     )
@@ -93,9 +104,8 @@ library LibRootBootstrap {
             bytes memory sigStructure
         )
     {
-        requireCanonical(rootLogId);
         grant = PublishGrant({
-            logId: rootLogId,
+            logId: rootLogIdFor(instance),
             grant: GRANT_ROOT,
             request: GC_AUTH_LOG,
             maxHeight: 0,

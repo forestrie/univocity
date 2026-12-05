@@ -13,9 +13,9 @@ import {LibRootBootstrap} from "./lib/LibRootBootstrap.sol";
 /// @notice Builds root `publishCheckpoint` calldata for an ImutableUnivocity whose
 ///    KS256 bootstrap signer is a Safe. Emits JSON for `ROOT_BOOTSTRAP_JSON` and a
 ///    two-step Safe batch (signMessage then publishCheckpoint).
-/// @dev Env: IMUTABLE_UNIVOCITY_ADDRESS and ROOT_LOG_ID (32-byte hex, high
-///    16 bytes zero), neither with a default; SAFE_ADDRESS and
-///    SIGN_MESSAGE_LIB_ADDRESS optional. WRITE_SAFE_BATCH=true writes
+/// @dev Env: IMUTABLE_UNIVOCITY_ADDRESS, with no default; SAFE_ADDRESS and
+///    SIGN_MESSAGE_LIB_ADDRESS optional; ROOT_LOG_ID optional, refused
+///    unless it is the id derived from the instance address. WRITE_SAFE_BATCH=true writes
 ///    outputPaths, which name the instance, so a run never replaces the
 ///    committed -00 records beside them. The receipt hash the Safe approves
 ///    depends on the root grant (log id, Safe) and the protected header,
@@ -29,12 +29,16 @@ contract BuildSafeRootBootstrap is Script {
     function run() external {
         address safe = vm.envOr("SAFE_ADDRESS", DEFAULT_SAFE);
         address univocity = vm.envAddress("IMUTABLE_UNIVOCITY_ADDRESS");
-        bytes32 rootLogId = vm.envBytes32(LibRootBootstrap.ROOT_LOG_ID_ENV);
+        bytes32 given = vm.envOr(LibRootBootstrap.ROOT_LOG_ID_ENV, bytes32(0));
+        if (given != bytes32(0)) {
+            LibRootBootstrap.requireDerived(univocity, given);
+        }
+        bytes32 rootLogId = LibRootBootstrap.rootLogIdFor(univocity);
         address signMessageLib =
             vm.envOr("SIGN_MESSAGE_LIB_ADDRESS", SIGN_MESSAGE_LIB);
 
         (,, bytes32 receiptHash, bytes memory publishCalldata) =
-            _buildBootstrapPayload(safe, rootLogId);
+            _buildBootstrapPayload(safe, univocity);
         (, bytes memory signMessageCalldata) = signMessagePayload(receiptHash);
 
         string memory payloadJson = _payloadJson(
@@ -88,15 +92,15 @@ contract BuildSafeRootBootstrap is Script {
     /// @notice The root bootstrap for an instance whose KS256 bootstrap
     ///    signer is `safe`.
     /// @param safe The Safe, the instance's KS256 bootstrap signer.
-    /// @param rootLogId The root authority log id; reverts
-    ///    RootLogIdNotCanonical unless its high 16 bytes are zero.
+    /// @param univocity The instance; its address gives the root log id
+    ///    (LibRootBootstrap.rootLogIdFor).
     /// @return grant The root grant (grantData = the Safe's address).
     /// @return receipt The consistency receipt; empty signature, as the
     ///    Safe approves receiptHash through ERC-1271.
     /// @return receiptHash keccak256 of the receipt's Sig_structure.
     /// @return publishCalldata publishCheckpoint calldata, the batch's
     ///    second transaction.
-    function _buildBootstrapPayload(address safe, bytes32 rootLogId)
+    function _buildBootstrapPayload(address safe, address univocity)
         public
         pure
         returns (
@@ -108,7 +112,7 @@ contract BuildSafeRootBootstrap is Script {
     {
         bytes memory sigStructure;
         (grant, receipt, sigStructure) = LibRootBootstrap.build(
-            rootLogId,
+            univocity,
             abi.encodePacked(safe),
             LibRootBootstrap.KS256_PROTECTED_HEADER
         );

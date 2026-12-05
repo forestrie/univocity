@@ -13,14 +13,18 @@ import {LibRootBootstrap} from "./lib/LibRootBootstrap.sol";
 
 /// @title BootstrapEs256Root
 /// @notice Broadcast root `publishCheckpoint` for an ES256 ImutableUnivocity.
-/// @dev Env: IMUTABLE_UNIVOCITY_ADDRESS, ROOT_LOG_ID (32-byte hex, high 16
-///    bytes zero; no default), ES256_X, ES256_Y, ES256_PRIVATE_KEY. The
-///    payload is LibRootBootstrap's.
+/// @dev Env: IMUTABLE_UNIVOCITY_ADDRESS, ES256_X, ES256_Y,
+///    ES256_PRIVATE_KEY; ROOT_LOG_ID optional, refused unless it is the id
+///    derived from the instance address. The payload is LibRootBootstrap's.
 contract BootstrapEs256Root is Script {
     function run() external {
+        address univocity = vm.envAddress("IMUTABLE_UNIVOCITY_ADDRESS");
+        bytes32 given = vm.envOr(LibRootBootstrap.ROOT_LOG_ID_ENV, bytes32(0));
+        if (given != bytes32(0)) {
+            LibRootBootstrap.requireDerived(univocity, given);
+        }
         bootstrap(
-            vm.envAddress("IMUTABLE_UNIVOCITY_ADDRESS"),
-            vm.envBytes32(LibRootBootstrap.ROOT_LOG_ID_ENV),
+            univocity,
             vm.envBytes32("ES256_X"),
             vm.envBytes32("ES256_Y"),
             vm.envUint("ES256_PRIVATE_KEY")
@@ -30,14 +34,11 @@ contract BootstrapEs256Root is Script {
     /// @notice Signs the root's first checkpoint with the ES256 bootstrap
     ///    key and publishes it.
     /// @param univocity The ES256 ImutableUnivocity, not yet bootstrapped.
-    /// @param rootLogId The root authority log id; reverts
-    ///    RootLogIdNotCanonical unless its high 16 bytes are zero.
     /// @param es256X P-256 public key x, as the instance was deployed with.
     /// @param es256Y P-256 public key y.
     /// @param es256PrivateKey The bootstrap key's private scalar.
     function bootstrap(
         address univocity,
-        bytes32 rootLogId,
         bytes32 es256X,
         bytes32 es256Y,
         uint256 es256PrivateKey
@@ -47,7 +48,7 @@ contract BootstrapEs256Root is Script {
             ConsistencyReceipt memory receipt,
             bytes memory sigStructure
         ) = LibRootBootstrap.build(
-            rootLogId,
+            univocity,
             abi.encodePacked(es256X, es256Y),
             LibRootBootstrap.ES256_PROTECTED_HEADER
         );
@@ -66,7 +67,10 @@ contract BootstrapEs256Root is Script {
         vm.stopBroadcast();
 
         console.log("Bootstrapped ES256 root on:", univocity);
-        console.log("Root logId:", vm.toString(rootLogId));
+        console.log(
+            "Root logId:",
+            vm.toString(LibRootBootstrap.rootLogIdFor(univocity))
+        );
     }
 
     function _ensureLowerS(bytes32 s) internal pure returns (bytes32) {

@@ -46,10 +46,10 @@ interface ISafeFork {
 ///    DelegateCalls SignMessageLib, then publishCheckpoint, on the fork,
 ///    with the payload BuildSafeRootBootstrap builds. It names no instance:
 ///    IMUTABLE_UNIVOCITY_ADDRESS is a deployed -01 KS256 instance whose
-///    bootstrap signer is the Safe and whose root is not yet set, and
-///    ROOT_LOG_ID its root log id, as the builder takes them. Skipped
-///    unless RPC_URL, SAFE_OWNER_PRIVATE_KEY (a 1-of-n owner),
-///    IMUTABLE_UNIVOCITY_ADDRESS and ROOT_LOG_ID are set. The local
+///    bootstrap signer is the Safe and whose root is not yet set; its root
+///    log id is derived from that address, as the builder derives it.
+///    Skipped unless RPC_URL, SAFE_OWNER_PRIVATE_KEY (a 1-of-n owner) and
+///    IMUTABLE_UNIVOCITY_ADDRESS are set. The local
 ///    coverage is test/deploy/RootBootstrap.t.sol.
 contract SafeRootBootstrapForkTest is Test {
     address internal constant SAFE =
@@ -63,11 +63,8 @@ contract SafeRootBootstrapForkTest is Test {
         string memory rpc = vm.envOr("RPC_URL", string(""));
         uint256 ownerPk = vm.envOr("SAFE_OWNER_PRIVATE_KEY", uint256(0));
         address univocity = vm.envOr("IMUTABLE_UNIVOCITY_ADDRESS", address(0));
-        bytes32 rootLogId = vm.envOr("ROOT_LOG_ID", bytes32(0));
-        if (
-            bytes(rpc).length == 0 || ownerPk == 0 || univocity == address(0)
-                || rootLogId == bytes32(0)
-        ) {
+        if (bytes(rpc).length == 0 || ownerPk == 0 || univocity == address(0))
+        {
             vm.skip(true);
         }
 
@@ -79,7 +76,7 @@ contract SafeRootBootstrapForkTest is Test {
 
         BuildSafeRootBootstrap builder = new BuildSafeRootBootstrap();
         (,, bytes32 receiptHash, bytes memory publishCalldata) =
-            builder._buildBootstrapPayload(SAFE, rootLogId);
+            builder._buildBootstrapPayload(SAFE, univocity);
         (, bytes memory signMessageCalldata) =
             builder.signMessagePayload(receiptHash);
 
@@ -116,7 +113,11 @@ contract SafeRootBootstrapForkTest is Test {
         }
         assertTrue(ok, "publishCheckpoint failed");
 
-        assertEq(u.rootLogId(), rootLogId);
+        // The address's first 16 bytes, left-padded, built bytewise.
+        assertEq(
+            u.rootLogId(),
+            bytes32(abi.encodePacked(bytes16(0), bytes16(bytes20(univocity))))
+        );
     }
 
     function _signSafeExecTransaction(

@@ -44,7 +44,6 @@ ADR-0076), so a -01 instance takes a new root log id.
    ```bash
    cd univocity
    export IMUTABLE_UNIVOCITY_ADDRESS=0x…   # the deployed instance
-   export ROOT_LOG_ID=0x…                  # see Root log id
    WRITE_SAFE_BATCH=true forge script \
      script/BuildSafeRootBootstrap.s.sol:BuildSafeRootBootstrap --chain-id 84532
    SAFE_BATCH_JSON=deployments/safe/imutable-univocity-bootstrap-84532-<instance>-safe-0x1528….json \
@@ -53,17 +52,18 @@ ADR-0076), so a -01 instance takes a new root log id.
 
    `SAFE_BATCH_JSON` has no default. To rehearse the batch on a fork
    first, run `test/checkpoints/SafeRootBootstrapFork.t.sol` with
-   `RPC_URL`, `SAFE_OWNER_PRIVATE_KEY`, `IMUTABLE_UNIVOCITY_ADDRESS` and
-   `ROOT_LOG_ID` set.
+   `RPC_URL`, `SAFE_OWNER_PRIVATE_KEY` and `IMUTABLE_UNIVOCITY_ADDRESS`
+   set.
 
 Do not propose bootstrap until `cast code <instance>` is non-empty.
 
 ## Root log id
 
-`BuildSafeRootBootstrap` reads the root log id from `ROOT_LOG_ID`: 32-byte
-hex, a UUID in the low 16 bytes, left-padded with zeros. There is no
-default, and it refuses an id whose high 16 bytes are not zero
-(`RootLogIdNotCanonical`) before building anything. The receipt hash the
+`BuildSafeRootBootstrap` derives the root log id from the instance
+address: its first 16 bytes, left-padded with zeros to 32 (`UUID` form
+`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`, the forest's genesis log id). Each
+-01 instance has its own. If `ROOT_LOG_ID` is set, the script refuses it
+unless it equals that derivation (`RootLogIdNotDerived`). The receipt hash the
 Safe approves depends on the root grant (the log id and the Safe) and the
 protected header, not on the instance address.
 

@@ -11,19 +11,24 @@ import {LibRootBootstrap} from "./lib/LibRootBootstrap.sol";
 
 /// @title BuildEs256RootBootstrap
 /// @notice Builds ES256 root bootstrap payload metadata (reference JSON).
-/// @dev Env: IMUTABLE_UNIVOCITY_ADDRESS, ROOT_LOG_ID (32-byte hex, high 16
-///    bytes zero; no default), ES256_X, ES256_Y. WRITE_ES256_BOOTSTRAP=true
+/// @dev Env: IMUTABLE_UNIVOCITY_ADDRESS, ES256_X, ES256_Y; ROOT_LOG_ID
+///    optional, refused unless it is the id derived from the instance
+///    address. WRITE_ES256_BOOTSTRAP=true
 ///    writes payloadPath, which names the instance, so a run never
 ///    replaces another instance's record.
 contract BuildEs256RootBootstrap is Script {
     function run() external {
         address univocity = vm.envAddress("IMUTABLE_UNIVOCITY_ADDRESS");
-        bytes32 rootLogId = vm.envBytes32(LibRootBootstrap.ROOT_LOG_ID_ENV);
+        bytes32 given = vm.envOr(LibRootBootstrap.ROOT_LOG_ID_ENV, bytes32(0));
+        if (given != bytes32(0)) {
+            LibRootBootstrap.requireDerived(univocity, given);
+        }
+        bytes32 rootLogId = LibRootBootstrap.rootLogIdFor(univocity);
         bytes32 es256X = vm.envBytes32("ES256_X");
         bytes32 es256Y = vm.envBytes32("ES256_Y");
 
         (,, bytes32 sigStructSha256, bytes memory publishCalldata) =
-            buildBootstrapPayload(rootLogId, es256X, es256Y);
+            buildBootstrapPayload(univocity, es256X, es256Y);
 
         console.log("ImutableUnivocity:", univocity);
         console.log("Root logId:", vm.toString(rootLogId));
@@ -61,8 +66,8 @@ contract BuildEs256RootBootstrap is Script {
     }
 
     /// @notice The unsigned root bootstrap for an ES256 instance.
-    /// @param rootLogId The root authority log id; reverts
-    ///    RootLogIdNotCanonical unless its high 16 bytes are zero.
+    /// @param univocity The ES256 instance; its address gives the root
+    ///    log id (LibRootBootstrap.rootLogIdFor).
     /// @param es256X P-256 public key x, as the instance was deployed with.
     /// @param es256Y P-256 public key y.
     /// @return grant The root grant.
@@ -71,7 +76,7 @@ contract BuildEs256RootBootstrap is Script {
     /// @return calldataUnsigned publishCheckpoint calldata carrying the
     ///    unsigned receipt.
     function buildBootstrapPayload(
-        bytes32 rootLogId,
+        address univocity,
         bytes32 es256X,
         bytes32 es256Y
     )
@@ -86,7 +91,7 @@ contract BuildEs256RootBootstrap is Script {
     {
         bytes memory sigStructure;
         (grant, receipt, sigStructure) = LibRootBootstrap.build(
-            rootLogId,
+            univocity,
             abi.encodePacked(es256X, es256Y),
             LibRootBootstrap.ES256_PROTECTED_HEADER
         );

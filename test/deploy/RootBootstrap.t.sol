@@ -54,11 +54,7 @@ contract SignedMessageSafe {
 ///    ADR-0076). The fork rehearsal against a deployed instance is
 ///    test/checkpoints/SafeRootBootstrapFork.t.sol.
 contract RootBootstrapTest is Test {
-    /// @dev A root log id with a zero high half, a UUID left-padded. A
-    ///    test value: the scripts take the deployment's as input.
-    bytes32 internal constant ROOT_LOG_ID =
-        bytes32(uint256(0x0f1e2d3c4b5a69788796a5b4c3d2e1f0));
-    /// @dev The -00 root log id. Its high half is not zero.
+    /// @dev The -00 root log id, which is not any instance's derived id.
     bytes32 internal constant LEGACY_ROOT_LOG_ID = keccak256("authority-log");
     uint256 internal constant ES256_PK = 0xA11CE;
 
@@ -91,30 +87,59 @@ contract RootBootstrapTest is Test {
         es256Y = bytes32(y);
     }
 
+    // === Root log id: derived from the instance address (V47) ===
+
+    /// @dev The -00 ES256 instance's address, first byte 0xb5 (bit 127 of
+    ///    the derived id set), and the UUID its README gives for it.
+    function test_rootLogIdFor_isTheAddressesFirst16Bytes() public pure {
+        assertEq(
+            LibRootBootstrap.rootLogIdFor(
+                0xb5906A91eF30dA435Ff13d27619Bc6F76282d19D
+            ),
+            bytes32(uint256(0xb5906a91ef30da435ff13d27619bc6f7))
+        );
+    }
+
+    function test_es256Builder_givenRootLogIdNotDerived_reverts() public {
+        ImutableUnivocity instance = _deployEs256();
+        vm.setEnv("IMUTABLE_UNIVOCITY_ADDRESS", vm.toString(address(instance)));
+        vm.setEnv("ES256_X", vm.toString(es256X));
+        vm.setEnv("ES256_Y", vm.toString(es256Y));
+        vm.setEnv(
+            LibRootBootstrap.ROOT_LOG_ID_ENV, vm.toString(LEGACY_ROOT_LOG_ID)
+        );
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibRootBootstrap.RootLogIdNotDerived.selector,
+                LEGACY_ROOT_LOG_ID,
+                _expectedRootLogId(address(instance))
+            )
+        );
+        es256Builder.run();
+    }
+
+    function test_es256Builder_givenDerivedRootLogId_runs() public {
+        ImutableUnivocity instance = _deployEs256();
+        vm.setEnv("IMUTABLE_UNIVOCITY_ADDRESS", vm.toString(address(instance)));
+        vm.setEnv("ES256_X", vm.toString(es256X));
+        vm.setEnv("ES256_Y", vm.toString(es256Y));
+        vm.setEnv(
+            LibRootBootstrap.ROOT_LOG_ID_ENV,
+            vm.toString(_expectedRootLogId(address(instance)))
+        );
+
+        es256Builder.run();
+    }
+
     // === ES256: BootstrapEs256Root signs and publishes ===
 
     function test_es256Bootstrap_publishesRootOnLocalInstance() public {
         ImutableUnivocity instance = _deployEs256();
 
-        es256Bootstrap.bootstrap(
-            address(instance), ROOT_LOG_ID, es256X, es256Y, ES256_PK
-        );
+        es256Bootstrap.bootstrap(address(instance), es256X, es256Y, ES256_PK);
 
         _assertRoot(instance, abi.encodePacked(es256X, es256Y));
-    }
-
-    function test_es256Bootstrap_legacyRootLogId_reverts() public {
-        ImutableUnivocity instance = _deployEs256();
-
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                LibRootBootstrap.RootLogIdNotCanonical.selector,
-                LEGACY_ROOT_LOG_ID
-            )
-        );
-        es256Bootstrap.bootstrap(
-            address(instance), LEGACY_ROOT_LOG_ID, es256X, es256Y, ES256_PK
-        );
     }
 
     // === ES256: BuildEs256RootBootstrap's unsigned payload ===
@@ -126,7 +151,9 @@ contract RootBootstrapTest is Test {
             ConsistencyReceipt memory receipt,
             bytes32 sigStructSha256,
             bytes memory calldataUnsigned
-        ) = es256Builder.buildBootstrapPayload(ROOT_LOG_ID, es256X, es256Y);
+        ) = es256Builder.buildBootstrapPayload(
+            address(instance), es256X, es256Y
+        );
 
         // The unsigned calldata is the payload with an empty signature.
         assertEq(
@@ -142,16 +169,6 @@ contract RootBootstrapTest is Test {
         instance.publishCheckpoint(receipt, _rootInclusion(), bytes8(0), grant);
 
         _assertRoot(instance, abi.encodePacked(es256X, es256Y));
-    }
-
-    function test_es256Payload_legacyRootLogId_reverts() public {
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                LibRootBootstrap.RootLogIdNotCanonical.selector,
-                LEGACY_ROOT_LOG_ID
-            )
-        );
-        es256Builder.buildBootstrapPayload(LEGACY_ROOT_LOG_ID, es256X, es256Y);
     }
 
     function testFuzz_es256PayloadPath_namesTheInstance(address instance)
@@ -170,8 +187,9 @@ contract RootBootstrapTest is Test {
         SignedMessageSafe safe = new SignedMessageSafe();
         ImutableUnivocity instance =
             new ImutableUnivocity(ALG_KS256, abi.encodePacked(address(safe)));
-        (,, bytes32 receiptHash, bytes memory publishCalldata) =
-            safeBuilder._buildBootstrapPayload(address(safe), ROOT_LOG_ID);
+        (,, bytes32 receiptHash, bytes memory publishCalldata) = safeBuilder._buildBootstrapPayload(
+            address(safe), address(instance)
+        );
         (, bytes memory signMessageCalldata) =
             safeBuilder.signMessagePayload(receiptHash);
 
@@ -186,18 +204,6 @@ contract RootBootstrapTest is Test {
         assertTrue(ok, "publishCheckpoint failed");
 
         _assertRoot(instance, abi.encodePacked(address(safe)));
-    }
-
-    function testFuzz_safePayload_nonCanonicalRootLogId_reverts(bytes32 rootLogId)
-        public
-    {
-        vm.assume(uint256(rootLogId) >> 128 != 0);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                LibRootBootstrap.RootLogIdNotCanonical.selector, rootLogId
-            )
-        );
-        safeBuilder._buildBootstrapPayload(LEGACY_SAFE, rootLogId);
     }
 
     function testFuzz_safeOutputPaths_leaveTheLegacyRecords(address instance)
@@ -237,11 +243,22 @@ contract RootBootstrapTest is Test {
         internal
         view
     {
-        assertEq(instance.rootLogId(), ROOT_LOG_ID);
-        assertEq(instance.logState(ROOT_LOG_ID).size, 1);
-        LogConfig memory config = instance.logConfig(ROOT_LOG_ID);
-        assertEq(config.authLogId, ROOT_LOG_ID);
+        bytes32 rootLogId = _expectedRootLogId(address(instance));
+        assertEq(instance.rootLogId(), rootLogId);
+        assertEq(instance.logState(rootLogId).size, 1);
+        LogConfig memory config = instance.logConfig(rootLogId);
+        assertEq(config.authLogId, rootLogId);
         assertEq(config.rootKey, rootKey);
+    }
+
+    /// @dev The address's first 16 bytes, left-padded, built bytewise.
+    function _expectedRootLogId(address instance)
+        internal
+        pure
+        returns (bytes32)
+    {
+        return
+            bytes32(abi.encodePacked(bytes16(0), bytes16(bytes20(instance))));
     }
 
     function _rootInclusion() internal pure returns (InclusionProof memory) {
