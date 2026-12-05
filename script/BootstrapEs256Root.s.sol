@@ -19,10 +19,9 @@ import {LibRootBootstrap} from "./lib/LibRootBootstrap.sol";
 contract BootstrapEs256Root is Script {
     function run() external {
         address univocity = vm.envAddress("IMUTABLE_UNIVOCITY_ADDRESS");
-        bytes32 given = vm.envOr(LibRootBootstrap.ROOT_LOG_ID_ENV, bytes32(0));
-        if (given != bytes32(0)) {
-            LibRootBootstrap.requireDerived(univocity, given);
-        }
+        LibRootBootstrap.requireGivenDerived(
+            univocity, vm.envOr(LibRootBootstrap.ROOT_LOG_ID_ENV, bytes32(0))
+        );
         bootstrap(
             univocity,
             vm.envBytes32("ES256_X"),

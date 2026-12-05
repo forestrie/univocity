@@ -29,6 +29,17 @@ import {
 ///    DelegateCalls it, and isValidSignature accepts an empty signature
 ///    for a hash whose abi.encode was signed, as Safe's
 ///    CompatibilityFallbackHandler does (ERC-1271).
+/// @dev Exposes the library's internal check so expectRevert sees an
+///    external call.
+contract RootLogIdCheck {
+    function requireGivenDerived(address instance, bytes32 given)
+        external
+        pure
+    {
+        LibRootBootstrap.requireGivenDerived(instance, given);
+    }
+}
+
 contract SignedMessageSafe {
     mapping(bytes32 => bool) public signed;
 
@@ -70,6 +81,7 @@ contract RootBootstrapTest is Test {
     string internal constant LEGACY_ES256_PAYLOAD =
         "deployments/es256/root-bootstrap-payload-84532.json";
 
+    RootLogIdCheck internal harness;
     BootstrapEs256Root internal es256Bootstrap;
     BuildEs256RootBootstrap internal es256Builder;
     BuildSafeRootBootstrap internal safeBuilder;
@@ -78,6 +90,7 @@ contract RootBootstrapTest is Test {
     bytes32 internal es256Y;
 
     function setUp() public {
+        harness = new RootLogIdCheck();
         es256Bootstrap = new BootstrapEs256Root();
         es256Builder = new BuildEs256RootBootstrap();
         safeBuilder = new BuildSafeRootBootstrap();
@@ -126,29 +139,28 @@ contract RootBootstrapTest is Test {
         }
     }
 
-    /// @dev One test, not two: setEnv is process-wide and forge runs tests
-    ///    in parallel, so separate tests would race on ROOT_LOG_ID.
-    function test_es256Builder_givenRootLogId_refusedUnlessDerived() public {
-        ImutableUnivocity instance = _deployEs256();
-        bytes32 derived = _expectedRootLogId(address(instance));
-        vm.setEnv("IMUTABLE_UNIVOCITY_ADDRESS", vm.toString(address(instance)));
-        vm.setEnv("ES256_X", vm.toString(es256X));
-        vm.setEnv("ES256_Y", vm.toString(es256Y));
+    /// @dev Zero (unset) and the derived id pass; the legacy id and the
+    ///    derived id of another instance are refused. The scripts all
+    ///    call this function; the value is passed, not read from env.
+    function test_requireGivenDerived_refusesUnlessUnsetOrDerived() public {
+        address instance = address(_deployEs256());
+        address other = address(_deployEs256());
+        bytes32 derived = _expectedRootLogId(instance);
 
-        vm.setEnv(
-            LibRootBootstrap.ROOT_LOG_ID_ENV, vm.toString(LEGACY_ROOT_LOG_ID)
-        );
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                LibRootBootstrap.RootLogIdNotDerived.selector,
-                LEGACY_ROOT_LOG_ID,
-                derived
-            )
-        );
-        es256Builder.run();
+        harness.requireGivenDerived(instance, bytes32(0));
+        harness.requireGivenDerived(instance, derived);
 
-        vm.setEnv(LibRootBootstrap.ROOT_LOG_ID_ENV, vm.toString(derived));
-        es256Builder.run();
+        bytes32[2] memory bad = [LEGACY_ROOT_LOG_ID, _expectedRootLogId(other)];
+        for (uint256 i = 0; i < bad.length; i++) {
+            vm.expectRevert(
+                abi.encodeWithSelector(
+                    LibRootBootstrap.RootLogIdNotDerived.selector,
+                    bad[i],
+                    derived
+                )
+            );
+            harness.requireGivenDerived(instance, bad[i]);
+        }
     }
 
     // === ES256: BootstrapEs256Root signs and publishes ===

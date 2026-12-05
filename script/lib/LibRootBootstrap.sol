@@ -80,6 +80,18 @@ library LibRootBootstrap {
         }
     }
 
+    /// @notice The scripts' ROOT_LOG_ID check: `given` (zero when the
+    ///    variable is unset) is accepted when zero, and otherwise must be
+    ///    rootLogIdFor(instance).
+    function requireGivenDerived(address instance, bytes32 given)
+        internal
+        pure
+    {
+        if (given != bytes32(0)) {
+            requireDerived(instance, given);
+        }
+    }
+
     /// @notice Builds the root's first checkpoint.
     /// @param instance The ImutableUnivocity the root is for; its address
     ///    gives the root log id.

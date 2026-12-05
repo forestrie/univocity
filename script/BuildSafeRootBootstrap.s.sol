@@ -30,10 +30,9 @@ contract BuildSafeRootBootstrap is Script {
     function run() external {
         address safe = vm.envOr("SAFE_ADDRESS", DEFAULT_SAFE);
         address univocity = vm.envAddress("IMUTABLE_UNIVOCITY_ADDRESS");
-        bytes32 given = vm.envOr(LibRootBootstrap.ROOT_LOG_ID_ENV, bytes32(0));
-        if (given != bytes32(0)) {
-            LibRootBootstrap.requireDerived(univocity, given);
-        }
+        LibRootBootstrap.requireGivenDerived(
+            univocity, vm.envOr(LibRootBootstrap.ROOT_LOG_ID_ENV, bytes32(0))
+        );
         bytes32 rootLogId = LibRootBootstrap.rootLogIdFor(univocity);
         address signMessageLib =
             vm.envOr("SIGN_MESSAGE_LIB_ADDRESS", SIGN_MESSAGE_LIB);
