@@ -3,7 +3,7 @@ id: arc-0016-checkpoint-incentivisation-implementation
 title: Checkpoint incentivisation model (implementation reflection)
 status: accepted
 created: 2026-02-23
-updated: 2026-11-27
+updated: 2026-12-05
 decisions: [ADR-0004, ARC-0001, ADR-0001, arc-0017-log-hierarchy-and-authority, "devdocs:ARC-0016"]
 refs: [plan-0001-r5-authority, plan-0012-univocity-arc-0016-implementation-review, plan-0013-adr-0032-delegated-checkpoint-verification, plan-0014-feasibility-consistency-receipt-calldata-memory, plan-0015-publishcheckpoint-payment-receipt-as-roi, plan-0016-minimal-cose-cbor-api-predecode]
 ---
@@ -103,6 +103,12 @@ The leaf commitment includes logId, payer, bounds fields, ownerLogId, and
 createAsAuthority (see `PublishGrant` and `Univocity._leafCommitment`).
 Encoding uses `abi.encodePacked` for inner and outer hash.
 
+`logId` and `ownerLogId` are 32 bytes whose high 16 are zero: the log's
+UUID is the low half. The contract refuses any other value with
+`GrantLogIdNotCanonical` before it hashes the grant, so a grant's preimage
+never begins `d2 84`, as a statement's data-hash input does (protocol
+ADR-0076, amending ADR-0072 D3).
+
 The root log (or off-chain authority) is responsible for adding the
 corresponding leaf to the owner’s log before any submitter can use the
 grant.
@@ -165,6 +171,7 @@ reasonCode → encoding.
 | 4 | MaxHeightExceeded | size &gt; maxHeight (when maxHeight != 0). |
 | 5 | ConsistencyReceiptSignatureInvalid | Consistency receipt signature verification failed. |
 | 6 | (delegation / key errors) | DelegationSignatureInvalid, LogRootKeyNotSet, etc. |
+| 7 | GrantLogIdNotCanonical | Grant logId or ownerLogId has a non-zero byte in its high 16 bytes (protocol ADR-0076). |
 | … | (others) | Add further authorization-related errors as needed; keep 0 reserved. |
 
 Tooling can decode the revert data (selector + args) and match to this
