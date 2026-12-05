@@ -9,13 +9,16 @@ import {
 } from "@univocity/algorithms/includedRoot.sol";
 import {committingPeakIndex} from "@univocity/algorithms/peaks.sol";
 import {leafValue} from "@univocity/algorithms/leafValue.sol";
+import {IUnivocityErrors} from "@univocity/interfaces/IUnivocityErrors.sol";
 
 /// @notice The grant's leaf at node index `mmrIndex`, read from calldata:
 ///    the -01 leaf (leafValue) over the grant's inner hash, its
 ///    entry-digest (protocol ADR-0072 D1, D3). The contract keeps
 ///    grantIDTimestampBe in calldata and writes the ts-leaf-data
 ///    0x01 ‖ grantIDTimestampBe itself. LibLeafEncoding.leafCommitment is
-///    the memory copy for scripts and tests.
+///    the memory copy for scripts and tests; it encodes any log ids, so
+///    tests can build the leaf of a grant the contract refuses.
+///    Reverts GrantLogIdNotCanonical (see _grantInnerHash).
 function _leafCommitment(
     uint64 mmrIndex,
     bytes8 grantIDTimestampBe,
@@ -31,6 +34,11 @@ function _leafCommitment(
 ///    out (LibLeafEncoding.innerPreimage). The preimage is written past
 ///    the free memory pointer, without moving it, and handed to the
 ///    SHA-256 precompile, so it allocates nothing.
+///    Reverts GrantLogIdNotCanonical when logId or ownerLogId has a
+///    non-zero high 16 bytes: a log id is its UUID in the low half
+///    (protocol ADR-0076, amending ADR-0072 D3). Every grant leaf the
+///    contract builds comes through here, so a preimage can never begin
+///    d2 84, as a statement's data-hash input does.
 /// @dev view only because the compiler counts any staticcall from
 ///    assembly as a state read; the precompile reads no state. Each field
 ///    is read through Solidity, so its calldata is validated as before.
@@ -39,10 +47,16 @@ function _grantInnerHash(PublishGrant calldata g)
     returns (bytes32 inner)
 {
     bytes32 logId = g.logId;
+    if (uint256(logId) >> 128 != 0) {
+        revert IUnivocityErrors.GrantLogIdNotCanonical(logId);
+    }
+    bytes32 ownerLogId = g.ownerLogId;
+    if (uint256(ownerLogId) >> 128 != 0) {
+        revert IUnivocityErrors.GrantLogIdNotCanonical(ownerLogId);
+    }
     uint256 grant = g.grant;
     uint64 maxHeight = g.maxHeight;
     uint64 minGrowth = g.minGrowth;
-    bytes32 ownerLogId = g.ownerLogId;
     bytes calldata grantData = g.grantData;
     assembly ("memory-safe") {
         let m := mload(0x40)
