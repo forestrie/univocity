@@ -18,7 +18,20 @@ ADR-0076), so a -01 instance takes a new root log id.
 
 ## Safe execution order
 
-1. **Deploy** — propose with `scripts/propose_safe_imutable_batch.py`, then sign/execute:
+1. **Deploy** — write the instance's deploy batch, propose it with
+   `scripts/propose_safe_imutable_batch.py`, then sign/execute. The batch
+   file is per instance; `SAFE_BATCH_JSON` and `SAFE_TX_HASH` have no
+   default, so a run never re-proposes the -00 batch:
+
+   ```bash
+   cd univocity
+   WRITE_SAFE_BATCH=true forge script \
+     script/GenerateSafeImutableUnivocityBatch.s.sol:GenerateSafeImutableUnivocityBatch \
+     --chain-id 84532
+   SAFE_BATCH_JSON=deployments/safe/imutable-univocity-84532-<instance>-safe-0x1528….json \
+     doppler run --project univocity --config dev -- python3 scripts/propose_safe_imutable_batch.py
+   ```
+
    - **Safe UI** (if queue loads): [open Safe](https://app.safe.global/home?safe=basesep:0x1528b86ff561f617602356efdbD05908a07AA788)
    - **CLI** (owner key in `PRIVATE_KEY`, RPC from Doppler):
 
@@ -26,15 +39,17 @@ ADR-0076), so a -01 instance takes a new root log id.
      cd univocity
      source .venv/bin/activate
      export PRIVATE_KEY=0x…   # must be a Safe owner key
-     doppler run --project univocity --config dev -- python3 scripts/execute_safe_tx.py
+     SAFE_TX_HASH=0x… \
+       doppler run --project univocity --config dev -- python3 scripts/execute_safe_tx.py
      ```
 
      **New flows:** use `univocity-tools` `deployer deploy approve` (see
      `task imutable-deploy:default` and `.github/workflows/deploy-imutable.yml`).
      The Python script remains for legacy batches only.
 
-     Optional env: `SAFE_TX_HASH` (defaults to deploy tx), `SAFE_TX_SOURCE=batch`
-     (rebuild from batch instead of TX service), `DRY_RUN=1` (simulate only),
+     Required env: `SAFE_TX_HASH`, the safeTxHash the proposer printed.
+     Optional env: `SAFE_TX_SOURCE=batch` (rebuild from `SAFE_BATCH_JSON`
+     instead of the TX service), `DRY_RUN=1` (simulate only),
      `CONFIRM_ONLY=1` (post signature to TX service without executing).
 2. **Bootstrap** — after deploy confirms on-chain, build the batch for the
    instance, then propose it with `scripts/propose_safe_batch.py`, and
