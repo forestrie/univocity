@@ -119,6 +119,24 @@ contract UnivocityTest is UnivocityTestHelper, IUnivocityEvents {
             IDTIMESTAMP_AUTH,
             g
         );
+        // The bound runs before the leaf is built, so a grant that is also
+        // non-canonical reverts PathTooLong, as on the extend path.
+        PublishGrant memory bad = _publishGrant(
+            bytes32(uint256(1) << 255),
+            GRANT_ROOT,
+            GC_AUTH_LOG,
+            0,
+            0,
+            bytes32(0),
+            abi.encodePacked(KS256_SIGNER)
+        );
+        vm.expectRevert(IUnivocityErrors.PathTooLong.selector);
+        fresh.publishCheckpoint(
+            _buildConsistencyReceipt(_toAcc(keccak256("peak"))),
+            _buildPaymentInclusionProof(0, new bytes32[](63)),
+            IDTIMESTAMP_AUTH,
+            bad
+        );
     }
 
     /// @notice A grant's inclusion in its owner is bounded at 62 too:

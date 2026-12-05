@@ -48,7 +48,10 @@ import {
     buildDetachedPayloadCommitment
 } from "@univocity/checkpoints/lib/consistencyReceipt.sol";
 import {MAX_HEIGHT} from "@univocity/algorithms/constants.sol";
-import {verifyInclusion} from "@univocity/algorithms/includedRoot.sol";
+import {
+    verifyInclusion,
+    boundedHeightAndLastLeaf
+} from "@univocity/algorithms/includedRoot.sol";
 import {
     LibLogState,
     _leafCommitment
@@ -279,11 +282,12 @@ abstract contract _Univocity is IUnivocity, IUnivocityErrors {
             if (claimedSize < 1) revert FirstCheckpointSizeTooSmall();
 
             // Root's first checkpoint: grant is self-inclusion at index 0
-            // (claimedSize >= 1). verifyInclusion bounds the path at 62
-            // (PathTooLong, protocol ADR-0072 D10.4).
+            // (claimedSize >= 1). The path is bounded at 62 (PathTooLong,
+            // protocol ADR-0072 D10.4) before the leaf is built.
             if (grantInclusionProof.index != 0) {
                 revert InvalidPaymentReceipt();
             }
+            boundedHeightAndLastLeaf(0, grantInclusionProof.path.length);
 
             if (!verifyInclusion(
                     0,
