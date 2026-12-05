@@ -359,7 +359,9 @@ function stepOver(bytes memory data, uint256 off, uint256 len)
                                 0x20,
                                 or(shl(32, mload(0x20)), shr(224, s0))
                             )
-                            mstore(0, or(shl(32, s0), top))
+                            // Frames pack 32 bits apiece: mask top so a
+                            // wide one cannot overwrite its neighbour.
+                            mstore(0, or(shl(32, s0), and(top, 0xffffffff)))
                             top := frame
                             // A definite container reads its first item.
                             if gt(frame, 3) { continue }
