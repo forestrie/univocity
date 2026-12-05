@@ -756,6 +756,10 @@ function readForestrieHeader(bytes memory header)
     pure
     returns (bool hit, int64 alg, uint64 size)
 {
+    // 13 bytes is the shortest hit (a3012619018b033a0001018c08): every
+    // byte the first block reads, and the offset stepOver starts at, are
+    // inside the header, whatever memory follows it.
+    if (header.length < 13) return (false, 0, 0);
     uint256 off;
     bool claims;
     assembly ("memory-safe") {

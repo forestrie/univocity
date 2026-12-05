@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {
+    UnsupportedVds,
     readForestrieHeader,
     readReceiptHeader
 } from "@univocity/cosecbor/cosecbor.sol";
@@ -19,6 +20,23 @@ contract ForestrieHeaderMatchHarness {
         returns (bool, int64, uint64)
     {
         return readForestrieHeader(h);
+    }
+
+    /// @dev An empty header in memory whose following word is `tail`,
+    ///    as left by earlier scratch writes.
+    function matchedEmptyOverTail(bytes32 tail)
+        external
+        pure
+        returns (bool hit)
+    {
+        bytes memory header;
+        assembly ("memory-safe") {
+            header := mload(0x40)
+            mstore(header, 0)
+            mstore(add(header, 0x20), tail)
+            mstore(0x40, add(header, 0x40))
+        }
+        (hit,,) = readForestrieHeader(header);
     }
 
     function walked(bytes calldata h)
@@ -90,6 +108,20 @@ contract ForestrieHeaderMatchTest is Test {
         assertTrue(hit);
         assertEq(alg, ALG_KS256);
         assertEq(size, 65536);
+    }
+
+    /// @notice An empty header is the empty map: the match declines it
+    ///    whatever the memory past its length word holds, so the walk
+    ///    reverts UnsupportedVds as it does for h''.
+    function test_emptyHeader_declinedOverDirtyTail() public {
+        // a4 01 26 0f: the claims shape's opening, past the header's end.
+        assertFalse(
+            h.matchedEmptyOverTail(
+                bytes32(hex"a401260f19018b033a0001018c08000000000000000000")
+            )
+        );
+        vm.expectRevert(UnsupportedVds.selector);
+        h.walked("");
     }
 
     function testFuzz_matchAgreesWithWalk(
