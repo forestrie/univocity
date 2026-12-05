@@ -163,9 +163,9 @@ contract RootBootstrapTest is Test {
         bytes memory forA = _rootCalldata(a);
         vm.expectRevert(
             abi.encodeWithSelector(
-                LibRootBootstrap.RootLogIdNotDerived.selector,
-                LibRootBootstrap.rootLogIdFor(a),
-                LibRootBootstrap.rootLogIdFor(b)
+                IUnivocityErrors.RootLogIdNotDerived.selector,
+                LibRootBootstrap.rootLogIdFor(b),
+                LibRootBootstrap.rootLogIdFor(a)
             )
         );
         harness.requireCalldataFor(b, forA);
@@ -204,9 +204,9 @@ contract RootBootstrapTest is Test {
         vm.setEnv("ROOT_BOOTSTRAP_CALLDATA", vm.toString(_rootCalldata(other)));
         vm.expectRevert(
             abi.encodeWithSelector(
-                LibRootBootstrap.RootLogIdNotDerived.selector,
-                LibRootBootstrap.rootLogIdFor(other),
-                LibRootBootstrap.rootLogIdFor(predicted)
+                IUnivocityErrors.RootLogIdNotDerived.selector,
+                LibRootBootstrap.rootLogIdFor(predicted),
+                LibRootBootstrap.rootLogIdFor(other)
             )
         );
         safeDeployBatch.run();
@@ -247,9 +247,9 @@ contract RootBootstrapTest is Test {
         for (uint256 i = 0; i < bad.length; i++) {
             vm.expectRevert(
                 abi.encodeWithSelector(
-                    LibRootBootstrap.RootLogIdNotDerived.selector,
-                    bad[i],
-                    derived
+                    IUnivocityErrors.RootLogIdNotDerived.selector,
+                    derived,
+                    bad[i]
                 )
             );
             harness.requireGivenDerived(instance, bad[i]);
