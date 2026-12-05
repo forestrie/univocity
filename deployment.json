@@ -18,8 +18,8 @@
       "temporary": "Until FOR-701 replaces it: written for and read by script/temporary/DeployUnivocityVerifierFactory.s.sol",
       "status": "Predicted, not deployed: the address this build deploys to, with code on no chain. Base Sepolia runs the v0.5.0 factory, 0xbE7a98939EDd2B5340B3678710dd07Fc82527e27, until FOR-701 deploys this one",
       "salt": "univocity/UnivocityVerifierFactory/0",
-      "address": "0x0d00c77AC07302086fBab8f2F0B372cfb7164204",
-      "verifierInitCodeHash": "0x629beb1bb6365f9b18235094c040b7cb89c5a5ea7fee46a525c7273b0965a484"
+      "address": "0x69B8cE283Eb5c676c6454fbA5631cAd934e849f9",
+      "verifierInitCodeHash": "0x79f68a17cd0c2ba3e28586b92f4f61929af5c09f623de1aa7f261a318b76c459"
     }
   },
   "environments": {
