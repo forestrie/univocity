@@ -92,7 +92,7 @@ prior log; grant is self-inclusion. The signer constraint is **bootstrap
 key** so only that identity can establish the root. The grant’s `logId`
 must be the id derived from the instance’s own address, its first 16
 bytes left-padded to 32 (`RootLogIdNotDerived`; the protocol
-derivation text lands in §1.1 with FOR-792, see
+derivation text is still to land in §1.1, see
 [log authority and grants §1.1](https://github.com/forestrie/protocol/blob/main/spec/log-authority-and-grants.md)),
 so a root approved for one instance cannot bootstrap another that shares
 its bootstrap key. After that, root behaves like any other log (grant in
