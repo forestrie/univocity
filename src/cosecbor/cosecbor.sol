@@ -359,8 +359,10 @@ function stepOver(bytes memory data, uint256 off, uint256 len)
                                 0x20,
                                 or(shl(32, mload(0x20)), shr(224, s0))
                             )
-                            // Frames pack 32 bits apiece: mask top so a
-                            // wide one cannot overwrite its neighbour.
+                            // Frames pack 32 bits apiece. A frame is
+                            // shl(2, items), bounded by the in-memory
+                            // header, so the mask never changes it: it
+                            // keeps the packing explicit.
                             mstore(0, or(shl(32, s0), and(top, 0xffffffff)))
                             top := frame
                             // A definite container reads its first item.
