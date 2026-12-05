@@ -108,8 +108,8 @@ bootstrap in, and redeploying with a new salt fails the same way each
 time the new batch is proposed. The ES256 path deploys by CREATE from
 an EOA and does not have this gap; the redeploy remedy of V48 holds
 there only. V48 accepts the replay for the -01 Base Sepolia deploys,
-and the single-MultiSend fix (FOR-790) is still a CALL to CreateCall,
-so it has the same gap until the deploy stops being open to anyone.
+and a single MultiSend per instance is still a CALL to CreateCall, so
+it has the same gap until the deploy stops being open to anyone.
 
 ## Artifacts
 
