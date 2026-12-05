@@ -83,6 +83,21 @@ Safe approves depends on the root log id (derived from the instance
 address), the Safe and the protected header. It is per instance, and fixed
 once the address is predicted.
 
+## Replay between deploy and bootstrap
+
+The root receipt names no instance, and `publishCheckpoint` is open to
+any caller. A bootstrap approval or signature already made for one
+instance, and for a signer another instance shares, can be sent to that
+other instance while it is deployed and not yet bootstrapped. It then
+fixes that instance's set-once root at the wrong log id, and its own
+bootstrap reverts. Safe `signMessage` approvals are permanent, so the
+window does not close.
+
+Bootstrap each instance straight after its deploy, and leave no
+deployed instance un-bootstrapped while another instance's approval is
+public. If a replay lands, redeploy with a new salt and repin the Doppler
+secrets to the new address.
+
 ## Artifacts
 
 The builders write one file per instance; the name carries the instance

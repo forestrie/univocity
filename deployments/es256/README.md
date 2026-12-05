@@ -24,6 +24,21 @@ from the instance address: its first 16 bytes, left-padded with zeros to
 `ROOT_LOG_ID` is set, the scripts refuse it unless it equals that
 derivation (`RootLogIdNotDerived`).
 
+## Replay between deploy and bootstrap
+
+The root receipt names no instance, and `publishCheckpoint` is open to
+any caller. A bootstrap signature already made for one instance, and for
+a signer another instance shares, can be sent to that other instance
+while it is deployed and not yet bootstrapped. It then fixes that
+instance's set-once root at the wrong log id, and its own bootstrap
+reverts. The one-shot task below leaves the shortest window; the
+step-by-step form leaves it open until the second command runs.
+
+Bootstrap each instance straight after its deploy, and leave no deployed
+instance un-bootstrapped while another instance's signature is public.
+If a replay lands, redeploy (a new deploy transaction gives a new
+address) and repin the Doppler secrets to the new address.
+
 ## One-shot deploy + bootstrap
 
 ```bash

@@ -112,6 +112,15 @@ library LibRootBootstrap {
     }
 
     /// @notice Builds the root's first checkpoint.
+    /// @dev Replay hazard: the receipt's Sig_structure covers the protected
+    ///    header and the accumulator of leaf 0, the grant, and names no
+    ///    instance; publishCheckpoint is permissionless, and a Safe
+    ///    signMessage approval is permanent. An approval for instance A
+    ///    can therefore be sent to any instance B that shares the signer
+    ///    and is not yet bootstrapped, fixing B's set-once root at A's
+    ///    log id. Procedure: bootstrap each instance straight after its
+    ///    deploy; if a replay lands, redeploy with a new salt and repin
+    ///    the Doppler secrets.
     /// @param instance The ImutableUnivocity the root is for; its address
     ///    gives the root log id.
     /// @param grantData The bootstrap key the instance was deployed with:
