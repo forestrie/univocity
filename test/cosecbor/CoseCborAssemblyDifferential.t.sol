@@ -448,7 +448,9 @@ contract CoseCborAssemblyDifferentialTest is Test {
         }
     }
 
-    /// @notice A hit with CWT Claims and any alg head: the walk agrees.
+    /// @notice A hit with CWT Claims and any alg head, including 8-byte
+    ///    heads beyond int64 that the fast path must decline: the walk
+    ///    agrees.
     function testFuzz_claimsWithAnyAlgAgree(uint256 seed, uint8 algByte)
         public
         view
