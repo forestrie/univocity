@@ -11,6 +11,8 @@ from eth_utils import to_checksum_address
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from required_env import require_env
+
 from safe_eth.eth import EthereumClient
 
 from safe_propose_common import (
@@ -31,15 +33,12 @@ from safe_propose_common import (
 def main() -> int:
     rpc, pk = require_rpc_and_deploy_key()
     # No default: the committed -00 batch is a record, never re-proposed.
-    batch_json = os.environ.get("SAFE_BATCH_JSON")
-    if not batch_json:
-        print(
-            "SAFE_BATCH_JSON is required: the bootstrap batch "
-            "BuildSafeRootBootstrap wrote for the instance",
-            file=sys.stderr,
+    batch_path = Path(
+        require_env(
+            "SAFE_BATCH_JSON",
+            "the bootstrap batch BuildSafeRootBootstrap wrote for the instance",
         )
-        return 2
-    batch_path = Path(batch_json)
+    )
     batch = load_batch(batch_path)
     validate_bootstrap_batch(batch)
 
