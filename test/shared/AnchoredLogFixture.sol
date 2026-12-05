@@ -22,6 +22,7 @@ import {
 } from "@univocity/interfaces/types.sol";
 import {consistencyProtectedHeader} from "./ConsistencyHeader.sol";
 import {Mmr, MmrBuilder} from "./MmrBuilder.sol";
+import {InstanceAtRootLogId} from "./InstanceAtRootLogId.sol";
 
 /// @notice TEST-ONLY. A real ImutableUnivocity whose authority log holds
 ///    statement leaves, anchored by its bootstrap checkpoint, so tests read
@@ -29,7 +30,7 @@ import {Mmr, MmrBuilder} from "./MmrBuilder.sol";
 ///    bootstrap grant; statement leaves follow in order. Leaves past the
 ///    anchored count are in the log but not yet anchored, as a statement
 ///    sequenced after the last checkpoint is.
-abstract contract AnchoredLogFixture is Test {
+abstract contract AnchoredLogFixture is Test, InstanceAtRootLogId {
     using MmrBuilder for Mmr;
 
     uint256 internal constant LOG_SIGNER_PK =
@@ -47,8 +48,8 @@ abstract contract AnchoredLogFixture is Test {
     }
 
     function _newInstance() internal returns (ImutableUnivocity) {
-        return new ImutableUnivocity(
-            ALG_KS256, abi.encodePacked(vm.addr(LOG_SIGNER_PK))
+        return _imutableAt(
+            AUTHORITY_LOG, ALG_KS256, abi.encodePacked(vm.addr(LOG_SIGNER_PK))
         );
     }
 

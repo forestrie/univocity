@@ -92,6 +92,8 @@ abstract contract _Univocity is IUnivocity, IUnivocityErrors {
 
     /// @notice The log ID of the root authority log. Set on the first
     ///    successful publishCheckpoint (signed by bootstrap key); zero until then.
+    ///    Always the id derived from this instance's address: its first 16
+    ///    bytes, left-padded to 32.
     bytes32 public rootLogId;
 
     mapping(bytes32 => LogState) private _logs;
@@ -167,7 +169,8 @@ abstract contract _Univocity is IUnivocity, IUnivocityErrors {
     ///    and optional inclusion proof (grant).
     /// @dev Authorization: target = publishGrant.logId. Root not yet set:
     ///   first checkpoint ever; grant = self-inclusion (index 0, path
-    ///   within the 62 bound); signer key (from grantData) must match
+    ///   within the 62 bound); logId must be derived from address(this)
+    ///   (RootLogIdNotDerived); signer key (from grantData) must match
     ///   bootstrap key; grantData must equal bootstrap key bytes (rule 1).
     ///   First checkpoint to a new log: ownerLogId required; inclusion
     ///   verified against owner; kind from grant (rule 2, 3).
@@ -297,6 +300,16 @@ abstract contract _Univocity is IUnivocity, IUnivocityErrors {
                     claimedSize
                 )) {
                 revert InvalidReceiptInclusionProof();
+            }
+
+            // The root log id is this instance's own: the first 16 bytes of
+            // its address, left-padded to 32. The receipt names no
+            // instance, so without this a root approved for one instance
+            // would set the root of any other sharing its bootstrap key.
+            // address(this) is the proxy when called through one.
+            bytes32 expected = bytes32(uint256(uint160(address(this)) >> 32));
+            if (logId != expected) {
+                revert RootLogIdNotDerived(expected, logId);
             }
 
             config.initializedAt = block.number;

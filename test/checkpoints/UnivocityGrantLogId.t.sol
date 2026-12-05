@@ -211,7 +211,13 @@ contract UnivocityGrantLogIdTest is UnivocityTestHelper {
     function _checkRootRow(Row memory row, bytes32 logId, bytes32 ownerLogId)
         internal
     {
-        univocity = _deployUnivocityKS256();
+        // The instance's root log id is the grant's; a non-canonical one,
+        // which no address carries, is refused before that is checked.
+        univocity = _imutableAt(
+            row.refused ? AUTHORITY_LOG_ID : logId,
+            ALG_KS256,
+            abi.encodePacked(KS256_SIGNER)
+        );
         PublishGrant memory root = _publishGrant(
             logId,
             GRANT_ROOT,

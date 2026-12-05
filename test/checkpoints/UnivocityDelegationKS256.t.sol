@@ -83,8 +83,9 @@ contract UnivocityDelegationKS256Test is UnivocityTestHelper {
         internal
         returns (ImutableUnivocity)
     {
-        vm.prank(BOOTSTRAP);
-        return new ImutableUnivocity(ALG_KS256, abi.encodePacked(ksRoot));
+        return _imutableAt(
+            AUTHORITY_LOG_ID, ALG_KS256, abi.encodePacked(ksRoot)
+        );
     }
 
     function _ks256RootGrant(address ksRoot)

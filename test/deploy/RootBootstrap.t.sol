@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {ImutableUnivocity} from "@univocity/contracts/ImutableUnivocity.sol";
 import {IUnivocity} from "@univocity/interfaces/IUnivocity.sol";
+import {IUnivocityErrors} from "@univocity/interfaces/IUnivocityErrors.sol";
 import {ALG_ES256, ALG_KS256} from "@univocity/cosecbor/constants.sol";
 import {
     ConsistencyReceipt,
@@ -107,7 +108,7 @@ contract RootBootstrapTest is Test {
         es256Y = bytes32(y);
     }
 
-    // === Root log id: derived from the instance address (V47) ===
+    // === Root log id: derived from the instance address ===
 
     /// @dev The -00 ES256 instance's address, first byte 0xb5 (bit 127 of
     ///    the derived id set), and the UUID its README gives for it.
@@ -162,9 +163,9 @@ contract RootBootstrapTest is Test {
         bytes memory forA = _rootCalldata(a);
         vm.expectRevert(
             abi.encodeWithSelector(
-                LibRootBootstrap.RootLogIdNotDerived.selector,
-                LibRootBootstrap.rootLogIdFor(a),
-                LibRootBootstrap.rootLogIdFor(b)
+                IUnivocityErrors.RootLogIdNotDerived.selector,
+                LibRootBootstrap.rootLogIdFor(b),
+                LibRootBootstrap.rootLogIdFor(a)
             )
         );
         harness.requireCalldataFor(b, forA);
@@ -203,9 +204,9 @@ contract RootBootstrapTest is Test {
         vm.setEnv("ROOT_BOOTSTRAP_CALLDATA", vm.toString(_rootCalldata(other)));
         vm.expectRevert(
             abi.encodeWithSelector(
-                LibRootBootstrap.RootLogIdNotDerived.selector,
-                LibRootBootstrap.rootLogIdFor(other),
-                LibRootBootstrap.rootLogIdFor(predicted)
+                IUnivocityErrors.RootLogIdNotDerived.selector,
+                LibRootBootstrap.rootLogIdFor(predicted),
+                LibRootBootstrap.rootLogIdFor(other)
             )
         );
         safeDeployBatch.run();
@@ -246,9 +247,9 @@ contract RootBootstrapTest is Test {
         for (uint256 i = 0; i < bad.length; i++) {
             vm.expectRevert(
                 abi.encodeWithSelector(
-                    LibRootBootstrap.RootLogIdNotDerived.selector,
-                    bad[i],
-                    derived
+                    IUnivocityErrors.RootLogIdNotDerived.selector,
+                    derived,
+                    bad[i]
                 )
             );
             harness.requireGivenDerived(instance, bad[i]);
@@ -294,6 +295,37 @@ contract RootBootstrapTest is Test {
         _assertRoot(instance, abi.encodePacked(es256X, es256Y));
     }
 
+    /// @dev Instance A's signed root, sent to instance B with the same
+    ///    bootstrap key, is refused, and B's own root still bootstraps.
+    function test_es256Payload_refusedByAnotherInstanceWithTheSameKey()
+        public
+    {
+        ImutableUnivocity a = _deployEs256();
+        ImutableUnivocity b = _deployEs256();
+        (
+            PublishGrant memory grant,
+            ConsistencyReceipt memory receipt,
+            bytes32 sigStructSha256,
+        ) = es256Builder.buildBootstrapPayload(address(a), es256X, es256Y);
+        (bytes32 r, bytes32 s) = vm.signP256(ES256_PK, sigStructSha256);
+        receipt.signature = abi.encodePacked(r, _lowS(s));
+        a.publishCheckpoint(receipt, _rootInclusion(), bytes8(0), grant);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IUnivocityErrors.RootLogIdNotDerived.selector,
+                _expectedRootLogId(address(b)),
+                _expectedRootLogId(address(a))
+            )
+        );
+        b.publishCheckpoint(receipt, _rootInclusion(), bytes8(0), grant);
+        assertEq(b.rootLogId(), bytes32(0));
+
+        es256Bootstrap.bootstrap(address(b), es256X, es256Y, ES256_PK);
+        _assertRoot(a, abi.encodePacked(es256X, es256Y));
+        _assertRoot(b, abi.encodePacked(es256X, es256Y));
+    }
+
     function testFuzz_es256PayloadPath_namesTheInstance(address instance)
         public
         view
@@ -329,6 +361,40 @@ contract RootBootstrapTest is Test {
         _assertRoot(instance, abi.encodePacked(address(safe)));
     }
 
+    /// @dev A Safe's signMessage approval is permanent and publishing is
+    ///    permissionless, so anyone can send instance A's approved root
+    ///    to instance B on the same Safe. B refuses it, as its root log id
+    ///    is derived from its own address, and B's own root still
+    ///    bootstraps: the two instances can share the Safe.
+    function test_safePayload_refusedByAnotherInstanceOnTheSameSafe() public {
+        SignedMessageSafe safe = new SignedMessageSafe();
+        bytes memory key = abi.encodePacked(address(safe));
+        ImutableUnivocity a = new ImutableUnivocity(ALG_KS256, key);
+        ImutableUnivocity b = new ImutableUnivocity(ALG_KS256, key);
+
+        bytes memory publishA = _safeApprovedRoot(safe, a);
+        (bool ok,) = address(a).call(publishA);
+        assertTrue(ok, "A's root failed on A");
+
+        bytes memory ret;
+        (ok, ret) = address(b).call(publishA);
+        assertFalse(ok, "A's root bootstrapped B");
+        assertEq(
+            ret,
+            abi.encodeWithSelector(
+                IUnivocityErrors.RootLogIdNotDerived.selector,
+                _expectedRootLogId(address(b)),
+                _expectedRootLogId(address(a))
+            )
+        );
+        assertEq(b.rootLogId(), bytes32(0));
+
+        (ok,) = address(b).call(_safeApprovedRoot(safe, b));
+        assertTrue(ok, "B's own root failed on B");
+        _assertRoot(a, key);
+        _assertRoot(b, key);
+    }
+
     function testFuzz_safeOutputPaths_leaveTheLegacyRecords(address instance)
         public
         view
@@ -360,6 +426,22 @@ contract RootBootstrapTest is Test {
     function _deployEs256() internal returns (ImutableUnivocity) {
         return
             new ImutableUnivocity(ALG_ES256, abi.encodePacked(es256X, es256Y));
+    }
+
+    /// @dev Runs transaction 1 of the Safe batch for `instance` and
+    ///    returns transaction 2, its publishCheckpoint calldata.
+    function _safeApprovedRoot(
+        SignedMessageSafe safe,
+        ImutableUnivocity instance
+    ) internal returns (bytes memory publishCalldata) {
+        bytes32 receiptHash;
+        (,, receiptHash, publishCalldata) = safeBuilder._buildBootstrapPayload(
+            address(safe), address(instance)
+        );
+        (, bytes memory signMessageCalldata) =
+            safeBuilder.signMessagePayload(receiptHash);
+        (bool ok,) = address(safe).call(signMessageCalldata);
+        assertTrue(ok, "signMessage failed");
     }
 
     function _assertRoot(ImutableUnivocity instance, bytes memory rootKey)

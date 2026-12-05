@@ -3,7 +3,7 @@ id: arc-0017-log-hierarchy-and-authority
 title: Log hierarchy and authority (revised for current implementation)
 status: accepted
 created: 2026-02-23
-updated: 2026-11-27
+updated: 2026-12-05
 decisions: [arc-0017-auth-overview, ADR-0004, ARC-0016, ARC-0001]
 refs: ["canopy:docs/grants.md", plan-0012-univocity-arc-0016-implementation-review, plan-0021-phase-zero-log-hierarchy-data-structures]
 ---
@@ -68,7 +68,9 @@ with that model and records Phase 0 state plus later work.
    verified and stored as rootKey.
 4. **Bootstrap** is used only for the **first checkpoint ever** (no log
    exists yet): grant is self-inclusion (index 0; path bounded at 62,
-   PathTooLong, protocol ADR-0072 D10.4) in the new tree; receipt signer must match bootstrap key
+   PathTooLong, protocol ADR-0072 D10.4) in the new tree; the grant's
+   `logId` must be the id derived from the instance's own address (its first
+   16 bytes, left-padded to 32); receipt signer must match bootstrap key
    (prevents front-running). After that, the root
    has authLogId = rootLogId; root extension requires a grant (inclusion
    proof) in the root, like any other log.
@@ -104,7 +106,8 @@ do without breaking changes:
 | **Ownership** | LogConfig.authLogId: for data logs = owning auth log; for
   auth logs = parent (root has self = rootLogId). |
 | **Bootstrap** | The **first checkpoint ever** (creates root) is accepted only if
-  the **receipt signer** matches the bootstrap key (constructor key). The
+  the **receipt signer** matches the bootstrap key (constructor key) and the
+  grant's `logId` is the id derived from the instance's own address. The
   **caller** (msg.sender) is not checked — submission is permissionless.
   Root extension thereafter requires a grant in the root (permissionless).
   `setLogRoot` is **internal**; see [§ Root key rollover](#root-key-rollover). |

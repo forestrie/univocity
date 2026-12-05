@@ -21,8 +21,7 @@ contract UnivocityExtendTest is UnivocityTestHelper {
     }
 
     function test_firstCheckpoint_sizeThree_succeeds() public {
-        ImutableUnivocity fresh =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity fresh = _deployUnivocityKS256();
         PublishGrant memory g0 = _publishGrant(
             AUTHORITY_LOG_ID,
             GRANT_ROOT,
@@ -161,8 +160,7 @@ contract UnivocityExtendTest is UnivocityTestHelper {
 
     /// @notice Plan 0012 Phase C: Idtimestamp optional test (4.3 item 7).
     function test_twoCheckpoints_differentIdtimestamps_bothSucceed() public {
-        ImutableUnivocity fresh =
-            new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        ImutableUnivocity fresh = _deployUnivocityKS256();
         bytes32 logId = bytes32(uint256(keccak256("multi-idts")) >> 128);
         bytes8 idt0 = bytes8(0);
         bytes8 idt1 = bytes8(uint64(1));

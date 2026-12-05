@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {IUnivocity} from "@univocity/interfaces/IUnivocity.sol";
+import {IUnivocityErrors} from "@univocity/interfaces/IUnivocityErrors.sol";
 import {
     GF_AUTH_LOG,
     GF_CREATE,
@@ -31,13 +32,16 @@ import {
 ///    ERC-1271). Auth model:
 ///    https://github.com/forestrie/univocity/blob/main/docs/arc/arc-0017-auth-overview.md
 /// @dev The root log id is not an input: it is derived from the instance
-///    address (plan decision V47, rootLogIdFor): the address's first 16
-///    bytes, left-padded to 32. The set-once root can then not disagree
-///    with the genesis log id the lane config derives the same way. The
-///    -01 contract refuses a grant whose log id has a non-zero high 16
-///    bytes (GrantLogIdNotCanonical; protocol ADR-0076, amending ADR-0072
-///    D3); the derivation always has a zero high half, whatever the
-///    address's first byte.
+///    address (rootLogIdFor): the address's first 16 bytes, left-padded
+///    to 32. The contract refuses a root grant whose log id is any other
+///    (RootLogIdNotDerived), so a root approval bootstraps exactly the
+///    instance it was built for. The set-once root can then not disagree
+///    with the genesis log id the lane config derives the same way
+///    (protocol spec/log-authority-and-grants.md section 1.1). The -01
+///    contract refuses a grant whose log id has a non-zero high 16 bytes
+///    (GrantLogIdNotCanonical; protocol ADR-0076, amending ADR-0072 D3);
+///    the derivation always has a zero high half, whatever the address's
+///    first byte.
 library LibRootBootstrap {
     /// @notice Optional environment variable carrying a root log id the
     ///    operator expects, as 32-byte hex. The scripts refuse it unless
@@ -61,22 +65,18 @@ library LibRootBootstrap {
     bytes internal constant KS256_PROTECTED_HEADER =
         hex"a3013a0001010619018b033a0001018c01";
 
-    /// @notice A root log id was given as input and is not the one derived
-    ///    from the instance address.
-    error RootLogIdNotDerived(bytes32 given, bytes32 expected);
-
     /// @notice The root log id of the -01 instance at `instance`: its
-    ///    first 16 bytes, left-padded to 32 (plan decision V47).
+    ///    first 16 bytes, left-padded to 32, as the contract derives it.
     function rootLogIdFor(address instance) internal pure returns (bytes32) {
         return bytes32(uint256(uint160(instance)) >> 32);
     }
 
-    /// @notice Reverts RootLogIdNotDerived unless `given` is
-    ///    rootLogIdFor(instance).
+    /// @notice Reverts RootLogIdNotDerived, the contract's own error,
+    ///    unless `given` is rootLogIdFor(instance).
     function requireDerived(address instance, bytes32 given) internal pure {
         bytes32 expected = rootLogIdFor(instance);
         if (given != expected) {
-            revert RootLogIdNotDerived(given, expected);
+            revert IUnivocityErrors.RootLogIdNotDerived(expected, given);
         }
     }
 
@@ -94,9 +94,9 @@ library LibRootBootstrap {
 
     /// @notice Reverts RootLogIdNotDerived unless `callData`, a
     ///    publishCheckpoint call, carries a grant whose log id is
-    ///    rootLogIdFor(instance). Guards a payload taken as input, which
-    ///    would otherwise fix the instance's set-once root at whatever
-    ///    log id it names.
+    ///    rootLogIdFor(instance). The contract would refuse any other;
+    ///    this refuses a payload taken as input before a batch carries
+    ///    it.
     function requireCalldataFor(address instance, bytes memory callData)
         internal
         pure
@@ -112,18 +112,13 @@ library LibRootBootstrap {
     }
 
     /// @notice Builds the root's first checkpoint.
-    /// @dev Replay hazard: the receipt's Sig_structure covers the protected
-    ///    header and the accumulator of leaf 0, the grant, and names no
-    ///    instance; publishCheckpoint is permissionless, and a Safe
-    ///    signMessage approval is permanent. An approval for instance A
-    ///    can therefore be sent to any instance B that shares the signer
-    ///    and is not yet bootstrapped, fixing B's set-once root at A's
-    ///    log id. Procedure: bootstrap each instance straight after its
-    ///    deploy; if a replay lands on an ES256 instance, redeploy it (a
-    ///    new CREATE from the EOA gives a new address) and repin the
-    ///    Doppler secrets. The Safe path deploys through the public
-    ///    CreateCall, so it cannot redeploy out of a replay
-    ///    (deployments/safe/README.md).
+    /// @dev The receipt's Sig_structure covers the protected header and
+    ///    the accumulator of leaf 0, the grant. The grant's log id is
+    ///    rootLogIdFor(instance), and the contract accepts a root only
+    ///    with its own derived id, so the signed or Safe-approved root
+    ///    bootstraps `instance` and no other, though publishCheckpoint is
+    ///    permissionless and a Safe signMessage approval is permanent.
+    ///    Instances may share a bootstrap key.
     /// @param instance The ImutableUnivocity the root is for; its address
     ///    gives the root log id.
     /// @param grantData The bootstrap key the instance was deployed with:

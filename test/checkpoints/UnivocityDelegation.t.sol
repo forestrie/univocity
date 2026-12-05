@@ -258,8 +258,9 @@ contract UnivocityDelegationTest is UnivocityTestHelper {
         internal
         returns (ImutableUnivocity)
     {
-        vm.prank(BOOTSTRAP);
-        return new ImutableUnivocity(ALG_ES256, abi.encodePacked(rootX, rootY));
+        return _imutableAt(
+            AUTHORITY_LOG_ID, ALG_ES256, abi.encodePacked(rootX, rootY)
+        );
     }
 
     function _rootGrant(bytes32 rootX, bytes32 rootY)

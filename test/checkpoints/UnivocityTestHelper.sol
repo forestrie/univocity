@@ -59,6 +59,7 @@ import {IUnivocityErrors} from "@univocity/interfaces/IUnivocityErrors.sol";
 import {P256} from "@openzeppelin/contracts/utils/cryptography/P256.sol";
 import {consistentRoots} from "../algorithms/ConsistentRootsOracle.sol";
 import {recoverES256FromDetachedPayload} from "../ES256RecoveryTest.sol";
+import {InstanceAtRootLogId} from "../shared/InstanceAtRootLogId.sol";
 
 /// @notice Recovers ES256 public key from (protectedHeader, payload, sig).
 ///    Same recovery path as Univocity; use so deploy key matches contract.
@@ -247,7 +248,7 @@ contract ConsistencyCommitmentHarness {
     }
 }
 
-abstract contract UnivocityTestHelper is Test {
+abstract contract UnivocityTestHelper is Test, InstanceAtRootLogId {
     ImutableUnivocity internal univocity;
     ConsistencyCommitmentHarness internal commitmentHarness;
     IncludedRootHarness internal includedRootHarness;
@@ -282,10 +283,12 @@ abstract contract UnivocityTestHelper is Test {
         commitmentHarness = new ConsistencyCommitmentHarness();
     }
 
-    /// @notice Deploy ImutableUnivocity with KS256 bootstrap key (no checkpoints).
+    /// @notice Deploy ImutableUnivocity with KS256 bootstrap key (no
+    ///    checkpoints), at an address whose root log id is AUTHORITY_LOG_ID.
     function _deployUnivocityKS256() internal returns (ImutableUnivocity) {
-        vm.prank(BOOTSTRAP);
-        return new ImutableUnivocity(ALG_KS256, abi.encodePacked(KS256_SIGNER));
+        return _imutableAt(
+            AUTHORITY_LOG_ID, ALG_KS256, abi.encodePacked(KS256_SIGNER)
+        );
     }
 
     /// @notice Publish bootstrap (first) checkpoint and second checkpoint on

@@ -52,7 +52,7 @@ Signer, payer, and submitter are independent. The contract does **not** verify
   first checkpoint signed by the bootstrap key establishes `rootLogId`. No
   separate “create authority” tx.
 - **Root log publishing:** **First checkpoint ever:** self-inclusion (index 0;
-  path bounded at 62, PathTooLong, protocol ADR-0072 D10.4); receipt signer must match bootstrap key. **Root extension (after
+  path bounded at 62, PathTooLong, protocol ADR-0072 D10.4); `logId` must be the id derived from the instance's own address; receipt signer must match bootstrap key. **Root extension (after
   creation):** requires a **grant** (inclusion proof) in the root;
   `publishGrant.ownerLogId == rootLogId`; any sender with a valid grant may
   publish (permissionless).

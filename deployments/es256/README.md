@@ -24,20 +24,16 @@ from the instance address: its first 16 bytes, left-padded with zeros to
 `ROOT_LOG_ID` is set, the scripts refuse it unless it equals that
 derivation (`RootLogIdNotDerived`).
 
-## Replay between deploy and bootstrap
+## Root bound to the instance
 
-The root receipt names no instance, and `publishCheckpoint` is open to
-any caller. A bootstrap signature already made for one instance, and for
-a signer another instance shares, can be sent to that other instance
-while it is deployed and not yet bootstrapped. It then fixes that
-instance's set-once root at the wrong log id, and its own bootstrap
-reverts. The one-shot task below leaves the shortest window; the
-step-by-step form leaves it open until the second command runs.
-
-Bootstrap each instance straight after its deploy, and leave no deployed
-instance un-bootstrapped while another instance's signature is public.
-If a replay lands, redeploy (a new deploy transaction gives a new
-address) and repin the Doppler secrets to the new address.
+The -00 instance above predates this check. The root receipt names no instance, and `publishCheckpoint` is open to
+any caller, but the contract binds the root to the instance: on its
+first checkpoint it refuses a root grant whose log id is not derived
+from its own address (`RootLogIdNotDerived`; protocol
+[spec/log-authority-and-grants.md](https://github.com/forestrie/protocol/blob/main/spec/log-authority-and-grants.md) section 1.1).
+A root signed for one instance therefore bootstraps that instance and
+no other, so instances may share a bootstrap key, and deploy and
+bootstrap can be separate steps.
 
 ## One-shot deploy + bootstrap
 
