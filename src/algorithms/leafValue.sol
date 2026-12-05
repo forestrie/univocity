@@ -28,6 +28,9 @@ function leafValue(uint64 mmrIndex, bytes8 idtimestamp, bytes32 entryDigest)
 /// @notice leafValue's two hashes. Each preimage is written past the free
 ///    memory pointer, without moving it, and handed to the SHA-256
 ///    precompile (address 2), so a leaf allocates nothing.
+/// @dev The idtimestamp mask is defensive: dirty low bits land after
+///    byte 9 of the preimage, which the precompile call never hashes, so
+///    no test can observe its removal. The mmrIndex mask is observable.
 /// @dev view only because the compiler counts any staticcall from
 ///    assembly as a state read; the precompile reads no state. The index
 ///    2^64 - 1 reverts Panic(0x11), as the checked mmrIndex + 1 did.
