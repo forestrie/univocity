@@ -11,8 +11,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from es256_common import mnemonic_uuid_from_address  # noqa: E402
-
 
 def main() -> int:
     env = os.environ.copy()
@@ -26,6 +24,10 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
+    # Imported here: es256_common needs third-party packages, and the
+    # refusal above must work with the standard library alone.
+    from es256_common import mnemonic_uuid_from_address
+
     deploy = subprocess.run(
         [sys.executable, str(ROOT / "scripts/deploy_imutable_es256.py")],
         env=env,

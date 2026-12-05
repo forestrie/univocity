@@ -15,7 +15,12 @@ class DeployAndBootstrapEs256Test(unittest.TestCase):
     def test_refuses_a_root_log_id_before_deploying(self) -> None:
         # Deploy would need RPC_URL and keys; the refusal comes first, so
         # no deploy is attempted and nothing is funded.
-        env = {**os.environ, "ROOT_LOG_ID": "0x" + "00" * 15 + "01" + "00" * 16}
+        # Minimal env: RPC_URL and keys must not reach the subprocess, so a
+        # regressed refusal cannot broadcast a funded deploy.
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "ROOT_LOG_ID": "0x" + "00" * 15 + "01" + "00" * 16,
+        }
         proc = subprocess.run(
             [sys.executable, str(SCRIPT)],
             env=env,
