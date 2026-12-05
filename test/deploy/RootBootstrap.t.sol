@@ -100,35 +100,28 @@ contract RootBootstrapTest is Test {
         );
     }
 
-    function test_es256Builder_givenRootLogIdNotDerived_reverts() public {
+    /// @dev One test, not two: setEnv is process-wide and forge runs tests
+    ///    in parallel, so separate tests would race on ROOT_LOG_ID.
+    function test_es256Builder_givenRootLogId_refusedUnlessDerived() public {
         ImutableUnivocity instance = _deployEs256();
+        bytes32 derived = _expectedRootLogId(address(instance));
         vm.setEnv("IMUTABLE_UNIVOCITY_ADDRESS", vm.toString(address(instance)));
         vm.setEnv("ES256_X", vm.toString(es256X));
         vm.setEnv("ES256_Y", vm.toString(es256Y));
+
         vm.setEnv(
             LibRootBootstrap.ROOT_LOG_ID_ENV, vm.toString(LEGACY_ROOT_LOG_ID)
         );
-
         vm.expectRevert(
             abi.encodeWithSelector(
                 LibRootBootstrap.RootLogIdNotDerived.selector,
                 LEGACY_ROOT_LOG_ID,
-                _expectedRootLogId(address(instance))
+                derived
             )
         );
         es256Builder.run();
-    }
 
-    function test_es256Builder_givenDerivedRootLogId_runs() public {
-        ImutableUnivocity instance = _deployEs256();
-        vm.setEnv("IMUTABLE_UNIVOCITY_ADDRESS", vm.toString(address(instance)));
-        vm.setEnv("ES256_X", vm.toString(es256X));
-        vm.setEnv("ES256_Y", vm.toString(es256Y));
-        vm.setEnv(
-            LibRootBootstrap.ROOT_LOG_ID_ENV,
-            vm.toString(_expectedRootLogId(address(instance)))
-        );
-
+        vm.setEnv(LibRootBootstrap.ROOT_LOG_ID_ENV, vm.toString(derived));
         es256Builder.run();
     }
 
